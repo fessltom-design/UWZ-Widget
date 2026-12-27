@@ -500,3 +500,19 @@ if 'android:maxResizeHeight=' not in x:
     x = x.replace('android:minResizeHeight="110dp"', 'android:minResizeHeight="110dp"\n    android:maxResizeHeight="280dp"')
 info.write_text(x, encoding="utf-8")
 print("GPS-local time, sunrise/sunset-aware night icons, scaled 4x3 content and widget-only refresh applied.")
+
+
+// Final compact 4x2 layout and remove the redundant "GPS-Ortszeit" caption.
+// Keep the GPS-derived timezone for the actual clock value.
+widget_path = base / "widget/WarningWidget.kt"
+g = widget_path.read_text(encoding="utf-8")
+g = g.replace(
+    'Text("GPS-Ortszeit · " + SimpleDateFormat("EEE, dd.MM.yyyy · HH:mm", Locale.GERMANY).apply { timeZone = gpsZone }.format(Date(now)),',
+    'Text(SimpleDateFormat("EEE, dd.MM.yyyy · HH:mm", Locale.GERMANY).apply { timeZone = gpsZone }.format(Date(now)),'
+)
+g = g.replace(
+    'val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 1.0f',
+    'val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 0.62f'
+)
+widget_path.write_text(g, encoding="utf-8")
+print("4x2 compact typography/spacing applied; GPS-Ortszeit caption removed.")
