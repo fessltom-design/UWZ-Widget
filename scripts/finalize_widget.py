@@ -305,20 +305,22 @@ for imp in gps_imports:
             anchor = "import com.google.android.gms.location.LocationServices\n"
         s = s.replace(anchor, anchor + imp, 1)
 
-old_gps = '''                    else gpsStatus.value = "Kein Standort gefunden. Bitte Standortdienste einschalten und im Freien erneut versuchen – oder Breitengrad/Längengrad manuell eingeben."
-                        }
-                        .addOnFailureListener {
-                            gpsStatus.value = "Standort konnte nicht gelesen werden. Bitte Standortberechtigung und GPS prüfen."
-                        }
-                }
-            }
-            .addOnFailureListener {
-                gpsStatus.value = "GPS fehlgeschlagen. Bitte Standortdienste einschalten und die Berechtigung 'Während der Nutzung' erlauben."
-            }
-    }
-
-    private fun saveGps'''
-new_gps = '''                    else requestFreshGpsFix(client)
+import re
+gps_pattern = re.compile(r'    @Suppress\("MissingPermission"\)\n    private fun fetchCurrentGps\(\) \{.*?\n    private fun saveGps', re.S)
+gps_method = '''    @Suppress("MissingPermission")
+    private fun fetchCurrentGps() {
+        gpsStatus.value = "Standort wird ermittelt … Bitte GPS/Standort am Handy einschalten."
+        val client = LocationServices.getFusedLocationProviderClient(this)
+        val token = CancellationTokenSource()
+        client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, token.token)
+            .addOnSuccessListener { location ->
+                if (location != null) {
+                    saveGps(location.latitude, location.longitude, "GPS-Standort")
+                } else {
+                    client.lastLocation
+                        .addOnSuccessListener { last ->
+                            if (last != null) saveGps(last.latitude, last.longitude, "Letzter GPS-Standort")
+                            else requestFreshGpsFix(client)
                         }
                         .addOnFailureListener { requestFreshGpsFix(client) }
                 }
@@ -358,7 +360,3 @@ new_gps = '''                    else requestFreshGpsFix(client)
     }
 
     private fun saveGps'''
-if old_gps not in s:
-    raise SystemExit("GPS-Fallback insertion point not found")
-s = s.replace(old_gps, new_gps, 1)
-main.write_text(s)
