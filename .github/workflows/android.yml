@@ -56,7 +56,7 @@ jobs:
               package_end = ws.find("\n")
               ws = ws[:package_end+1] + "import androidx.glance.appwidget.GlanceAppWidgetManager\n" + ws[package_end+1:]
           import re
-          pattern = re.compile(r"^([ \\t]*)WarningWidget\.updateAll\s*\([^\n]*\)\s*;?\s*$", re.MULTILINE)
+          pattern = re.compile(r"^([ \t]*)WarningWidget\(\)\.updateAll\s*\([^\n]*\)\s*;?\s*$", re.MULTILINE)
           def replacement(match):
               indent = match.group(1)
               return "\n".join([
