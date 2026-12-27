@@ -40,10 +40,10 @@ jobs:
           p = candidates[0]
           s = p.read_text()
           if 'applicationIdSuffix' not in s:
-              m = re.search(r'(defaultConfig\\s*\\{)', s)
+              m = re.search(r'(defaultConfig\s*\{)', s)
               if not m:
                   raise SystemExit("defaultConfig-Block nicht gefunden")
-              s = s[:m.end()] + '\\n        applicationIdSuffix = ".weather"' + s[m.end():]
+              s = s[:m.end()] + '\n        applicationIdSuffix = ".weather"' + s[m.end():]
           p.write_text(s)
           print("Separate Paketkennung aktiviert:", p)
           PY
