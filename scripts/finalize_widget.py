@@ -366,3 +366,107 @@ s, count = gps_pattern.subn(gps_method, s, count=1)
 if count != 1:
     raise SystemExit('GPS method could not be replaced')
 main.write_text(s)
+
+
+# --- Final widget refinements: GPS-local clock, real 4x3 scaling, night icon and in-widget refresh ---
+weather_path = base / "data/CurrentWeather.kt"
+w = weather_path.read_text(encoding="utf-8")
+w = w.replace(
+'''data class CurrentWeather(val temperature:Double,val humidity:Int,val precipitation:Double,val windSpeed:Double,val weatherCode:Int,val updatedAt:Long) {
+ val symbol:String get()=when(weatherCode){0->"☀️";1->"🌤️";2->"⛅";3->"☁️";45,48->"🌫️";51,53,55,56,57->"🌦️";61,63,65,66,67,80,81,82->"🌧️";71,73,75,77,85,86->"🌨️";95,96,99->"⛈️";else->"🌡️"}
+}''',
+'''data class CurrentWeather(val temperature:Double,val humidity:Int,val precipitation:Double,val windSpeed:Double,val weatherCode:Int,val updatedAt:Long,val sunrise:Long,val sunset:Long,val timeZone:String) {
+ private val night:Boolean get() = sunrise > 0L && sunset > 0L && (System.currentTimeMillis() < sunrise || System.currentTimeMillis() >= sunset)
+ val symbol:String get() {
+  val daySymbol = when(weatherCode){0->"☀️";1->"🌤️";2->"⛅";3->"☁️";45,48->"🌫️";51,53,55,56,57->"🌦️";61,63,65,66,67,80,81,82->"🌧️";71,73,75,77,85,86->"🌨️";95,96,99->"⛈️";else->"🌡️"}
+  return if(night) when(weatherCode){0->"🌙";1->"🌙";2->"☁️🌙";else->daySymbol} else daySymbol
+ }
+}''')
+w = w.replace(
+'''fun save(w:CurrentWeather){p.edit().putFloat("t",w.temperature.toFloat()).putInt("h",w.humidity).putFloat("p",w.precipitation.toFloat()).putFloat("w",w.windSpeed.toFloat()).putInt("c",w.weatherCode).putLong("u",w.updatedAt).apply()}
+ fun read():CurrentWeather?{if(!p.contains("u"))return null;return CurrentWeather(p.getFloat("t",0f).toDouble(),p.getInt("h",0),p.getFloat("p",0f).toDouble(),p.getFloat("w",0f).toDouble(),p.getInt("c",-1),p.getLong("u",0L))}''',
+'''fun save(w:CurrentWeather){p.edit().putFloat("t",w.temperature.toFloat()).putInt("h",w.humidity).putFloat("p",w.precipitation.toFloat()).putFloat("w",w.windSpeed.toFloat()).putInt("c",w.weatherCode).putLong("u",w.updatedAt).putLong("sunrise",w.sunrise).putLong("sunset",w.sunset).putString("timezone",w.timeZone).apply()}
+ fun read():CurrentWeather?{if(!p.contains("u"))return null;return CurrentWeather(p.getFloat("t",0f).toDouble(),p.getInt("h",0),p.getFloat("p",0f).toDouble(),p.getFloat("w",0f).toDouble(),p.getInt("c",-1),p.getLong("u",0L),p.getLong("sunrise",0L),p.getLong("sunset",0L),p.getString("timezone","Europe/Vienna") ?: "Europe/Vienna")}''')
+old_api = '''            val url="https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m&timezone=auto"
+            val req=Request.Builder().url(url).header("Accept","application/json").build()
+            client.newCall(req).execute().use{response->if(!response.isSuccessful)error("HTTP \${response.code}");val c=JSONObject(response.body?.string()?:error("Empty response")).getJSONObject("current");return CurrentWeather(c.getDouble("temperature_2m"),c.getInt("relative_humidity_2m"),c.getDouble("precipitation"),c.getDouble("wind_speed_10m"),c.getInt("weather_code"),System.currentTimeMillis())}'''
+new_api = '''            val url="https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon&current=temperature_2m,relative_humidity_2m,precipitation,weather_code,wind_speed_10m&daily=sunrise,sunset&forecast_days=1&timezone=auto"
+            val req=Request.Builder().url(url).header("Accept","application/json").build()
+            client.newCall(req).execute().use{response->
+             if(!response.isSuccessful)error("HTTP \${response.code}")
+             val root=JSONObject(response.body?.string()?:error("Empty response"))
+             val c=root.getJSONObject("current")
+             val zone=root.optString("timezone","Europe/Vienna")
+             val daily=root.optJSONObject("daily")
+             fun sunMillis(key:String):Long=runCatching {
+              val raw=daily?.getJSONArray(key)?.optString(0).orEmpty()
+              val parser=java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm",java.util.Locale.US)
+              parser.timeZone=java.util.TimeZone.getTimeZone(zone)
+              parser.parse(raw)?.time ?: 0L
+             }.getOrDefault(0L)
+             return CurrentWeather(c.getDouble("temperature_2m"),c.getInt("relative_humidity_2m"),c.getDouble("precipitation"),c.getDouble("wind_speed_10m"),c.getInt("weather_code"),System.currentTimeMillis(),sunMillis("sunrise"),sunMillis("sunset"),zone)
+            }'''
+if old_api not in w:
+    raise SystemExit("Open-Meteo current weather API block not found; refusing incomplete sunrise/sunset patch")
+w = w.replace(old_api, new_api, 1)
+weather_path.write_text(w, encoding="utf-8")
+
+widget_path = base / "widget/WarningWidget.kt"
+g = widget_path.read_text(encoding="utf-8")
+g = g.replace("import androidx.glance.appwidget.action.actionStartActivity", "import androidx.glance.appwidget.action.actionSendBroadcast")
+g = g.replace("import at.unwetterradar.android.MainActivity\n", "")
+g = g.replace("import java.util.Locale\n", "import java.util.Locale\nimport java.util.TimeZone\n")
+g = g.replace('''        val refreshIntent = Intent(context, MainActivity::class.java)
+            .putExtra("refresh_now", true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)''',
+'''        val refreshIntent = Intent(context, WidgetClockReceiver::class.java)
+            .setAction(WidgetClockReceiver.ACTION_REFRESH)''')
+g = g.replace("LocalSize.current.height >= 205.dp) 1.20f else 1.0f", "LocalSize.current.height >= 145.dp) 1.40f else 1.0f")
+g = g.replace("actionStartActivity(refreshIntent)", "actionSendBroadcast(refreshIntent)")
+g = g.replace('''                Row(
+                    modifier = GlanceModifier.fillMaxWidth(),''',
+'''                val gpsZone = TimeZone.getTimeZone(weather?.timeZone ?: "Europe/Vienna")
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth(),''',1)
+g = g.replace('''Text(SimpleDateFormat("EEE, dd.MM.yyyy · HH:mm", Locale.GERMANY).format(Date(now)),''',
+'''Text("GPS-Ortszeit · " + SimpleDateFormat("EEE, dd.MM.yyyy · HH:mm", Locale.GERMANY).apply { timeZone = gpsZone }.format(Date(now)),''',1)
+widget_path.write_text(g, encoding="utf-8")
+
+# The refresh action is handled directly by a receiver and enqueues the existing
+# background worker; no Activity is launched from the widget.
+clock_path = base / "widget/WidgetClockReceiver.kt"
+c = clock_path.read_text(encoding="utf-8")
+c = c.replace("import kotlinx.coroutines.launch\n", '''import kotlinx.coroutines.launch
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import at.unwetterradar.android.worker.WarningRefreshWorker
+''')
+c = c.replace('''        if (intent?.action == Intent.ACTION_BOOT_COMPLETED) {
+            schedule(context)
+            return
+        }
+        val pending = goAsync()''',
+'''        if (intent?.action == Intent.ACTION_BOOT_COMPLETED) {
+            schedule(context)
+            return
+        }
+        if (intent?.action == ACTION_REFRESH) {
+            WorkManager.getInstance(context).enqueue(
+                OneTimeWorkRequestBuilder<WarningRefreshWorker>().build()
+            )
+            return
+        }
+        val pending = goAsync()''')
+c = c.replace('''        private const val ACTION_TICK = "at.unwetterradar.android.widget.CLOCK_TICK"''',
+'''        private const val ACTION_TICK = "at.unwetterradar.android.widget.CLOCK_TICK"
+        const val ACTION_REFRESH = "at.unwetterradar.android.widget.REFRESH"''')
+clock_path.write_text(c, encoding="utf-8")
+
+# Allow launcher vertical resizing; Android's 4x3 size is 170dp and now triggers
+# the larger typography, iconography, spacing and padding above.
+info = Path("app/src/main/res/xml/warning_widget_info.xml")
+x = info.read_text(encoding="utf-8")
+if 'android:resizeMode="horizontal|vertical"' not in x:
+    x = x.replace('android:resizeMode="horizontal"', 'android:resizeMode="horizontal|vertical"')
+info.write_text(x, encoding="utf-8")
+print("GPS-local time, sunrise/sunset-aware night icons, scaled 4x3 content and widget-only refresh applied.")
