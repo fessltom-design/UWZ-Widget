@@ -93,7 +93,7 @@ jobs:
             client.newCall(req).execute().use{response->if(!response.isSuccessful)error("HTTP \${response.code}");val c=JSONObject(response.body?.string()?:error("Empty response")).getJSONObject("current");return CurrentWeather(c.getDouble("temperature_2m"),c.getInt("relative_humidity_2m"),c.getDouble("precipitation"),c.getDouble("wind_speed_10m"),c.getInt("weather_code"),System.currentTimeMillis())}
            }
           }
-''',encoding="utf-8")
+          ''',encoding="utf-8")
           widget = r'''package at.unwetterradar.android.widget
           import android.content.Context
           import android.content.Intent
