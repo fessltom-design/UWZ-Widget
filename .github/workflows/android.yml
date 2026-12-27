@@ -48,9 +48,15 @@ jobs:
               ".clickable(actionStartActivity<MainActivity>())",
               ".clickable(actionStartActivity(Intent(context, MainActivity::class.java)))"
           )
-          # Add a companion helper callable by the periodic worker.
+          # Add updateAll inside WarningWidget, immediately before its class-closing brace.
           if "suspend fun updateAll(context: Context)" not in s:
-              marker = "\n}\n\nclass WarningWidgetReceiver"
+              split_marker = "\nclass WarningWidgetReceiver"
+              if split_marker not in s:
+                  raise SystemExit("WarningWidgetReceiver declaration not found")
+              widget_part, receiver_part = s.split(split_marker, 1)
+              close = widget_part.rfind("}")
+              if close < 0:
+                  raise SystemExit("WarningWidget class closing brace not found")
               addition = """
               companion object {
                   suspend fun updateAll(context: Context) {
@@ -61,9 +67,8 @@ jobs:
                   }
               }
               """
-              if marker not in s:
-                  raise SystemExit("Widget class end marker not found; refusing unsafe patch")
-              s = s.replace(marker, "\n" + addition + "\n}\n\nclass WarningWidgetReceiver", 1)
+              widget_part = widget_part[:close] + addition + widget_part[close:]
+              s = widget_part + split_marker + receiver_part
           p.write_text(s)
           PY
       - name: Set up Gradle
