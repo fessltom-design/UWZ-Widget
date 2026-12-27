@@ -1,0 +1,287 @@
+from pathlib import Path
+
+base = Path("app/src/main/java/at/unwetterradar/android")
+main = base / "MainActivity.kt"
+s = main.read_text()
+s = s.replace('val location = remember(revision) { store.location() }', 'val location = store.location()')
+s = s.replace('val warnings = remember(revision) { store.warnings() }', 'val warnings = store.warnings()')
+s = s.replace('val updated = remember(revision) { store.lastUpdate() }', 'val updated = store.lastUpdate()')
+s = s.replace('val forecast = remember(revision) { ForecastStore(appContext).read() }', 'val forecast = ForecastStore(appContext).read()')
+
+imports = [
+'import android.location.Address\n', 'import android.location.Geocoder\n',
+'import android.os.Handler\n', 'import android.os.Looper\n',
+'import java.util.Locale\n', 'import java.util.concurrent.Executors\n',
+'import at.unwetterradar.android.widget.WidgetClockReceiver\n'
+]
+for imp in imports:
+    if imp.strip() not in s:
+        if imp.startswith('import at.unwetter'):
+            anchor = 'import at.unwetterradar.android.worker.WarningRefreshWorker\n'
+        elif imp.startswith('import java.'):
+            anchor = 'import java.util.concurrent.TimeUnit\n'
+        else:
+            anchor = 'import android.os.Bundle\n'
+        s = s.replace(anchor, anchor + imp, 1)
+s = s.replace('        scheduleRefresh()\n', '        scheduleRefresh()\n        WidgetClockReceiver.schedule(this)\n', 1)
+
+s = s.replace('''    var lat by remember { mutableStateOf("") }
+    var lon by remember { mutableStateOf("") }
+    var label by remember { mutableStateOf("") }
+    var revision by remember { mutableIntStateOf(0) }
+    var validationError by remember { mutableStateOf("") }''', '''    var placeQuery by remember { mutableStateOf("") }
+    var placeResults by remember { mutableStateOf<List<Address>>(emptyList()) }
+    var placeSearchStatus by remember { mutableStateOf("") }
+    var searchingPlaces by remember { mutableStateOf(false) }
+    var revision by remember { mutableIntStateOf(0) }
+    val placeSearchExecutor = remember { Executors.newSingleThreadExecutor() }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }''')
+
+old = '''                            OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("Ortsname (optional)") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = lat, onValueChange = { lat = it }, label = { Text("Breitengrad") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = lon, onValueChange = { lon = it }, label = { Text("Längengrad") }, modifier = Modifier.fillMaxWidth())
+                            if (validationError.isNotBlank()) Text(validationError, color = MaterialTheme.colorScheme.error)
+                            Button(onClick = {
+                                val a = lat.replace(',', '.').toDoubleOrNull()
+                                val b = lon.replace(',', '.').toDoubleOrNull()
+                                if (a != null && b != null && a in -90.0..90.0 && b in -180.0..180.0) {
+                                    onManual(a, b, label)
+                                    revision++
+                                    validationError = ""
+                                    locationExpanded = false
+                                } else validationError = "Bitte gültige Koordinaten eingeben (z. B. 48,2082 und 16,3738)."
+                            }, modifier = Modifier.fillMaxWidth()) { Text("Standort speichern") }'''
+new = '''                            OutlinedTextField(
+                                value = placeQuery,
+                                onValueChange = { placeQuery = it },
+                                label = { Text("Ort oder Postleitzahl suchen") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Button(
+                                enabled = placeQuery.isNotBlank() && !searchingPlaces,
+                                onClick = {
+                                    searchingPlaces = true
+                                    placeSearchStatus = "Suche läuft …"
+                                    placeResults = emptyList()
+                                    val query = placeQuery.trim()
+                                    placeSearchExecutor.execute {
+                                        val found = runCatching {
+                                            Geocoder(appContext, Locale.getDefault()).getFromLocationName(query, 8).orEmpty()
+                                        }.getOrDefault(emptyList())
+                                        mainHandler.post {
+                                            placeResults = found
+                                            searchingPlaces = false
+                                            placeSearchStatus = if (found.isEmpty()) "Kein Ort gefunden. Bitte Schreibweise prüfen." else "Bitte den passenden Ort auswählen:"
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(if (searchingPlaces) "Suche …" else "Ort suchen") }
+                            if (placeSearchStatus.isNotBlank()) Text(placeSearchStatus, style = MaterialTheme.typography.bodySmall)
+                            placeResults.forEach { address ->
+                                val displayName = address.getAddressLine(0) ?: address.locality ?: placeQuery
+                                TextButton(
+                                    onClick = {
+                                        onManual(address.latitude, address.longitude, displayName)
+                                        revision++
+                                        placeResults = emptyList()
+                                        placeSearchStatus = "Standort gespeichert."
+                                        locationExpanded = false
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text(displayName) }
+                            }'''
+if old not in s:
+    raise SystemExit("Standort-Koordinatenblock nicht gefunden.")
+s = s.replace(old, new, 1)
+s = s.replace('''else gpsStatus.value = "Kein Standort gefunden. Bitte Standortdienste einschalten und im Freien erneut versuchen – oder Breitengrad/Längengrad manuell eingeben."''',
+'''else gpsStatus.value = "Kein GPS-Fix verfügbar. Bitte Standortdienste einschalten, die präzise Standortberechtigung erlauben und erneut versuchen. Alternativ den Ort über die Ortssuche auswählen."''')
+main.write_text(s)
+
+clock = base / "widget/WidgetClockReceiver.kt"
+clock.write_text(r'''package at.unwetterradar.android.widget
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.SystemClock
+import androidx.glance.appwidget.GlanceAppWidgetManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+class WidgetClockReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action == Intent.ACTION_BOOT_COMPLETED) {
+            schedule(context)
+            return
+        }
+        val pending = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                val manager = GlanceAppWidgetManager(context)
+                manager.getGlanceIds(WarningWidget::class.java).forEach { id ->
+                    WarningWidget().update(context, id)
+                }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    companion object {
+        private const val ACTION_TICK = "at.unwetterradar.android.widget.CLOCK_TICK"
+        fun schedule(context: Context) {
+            val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val intent = Intent(context, WidgetClockReceiver::class.java).setAction(ACTION_TICK)
+            val pending = PendingIntent.getBroadcast(context, 4102, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            alarm.setInexactRepeating(AlarmManager.ELAPSED_REALTIME,
+                SystemClock.elapsedRealtime() + 60_000L, 60_000L, pending)
+        }
+    }
+}
+''', encoding="utf-8")
+
+widget = base / "widget/WarningWidget.kt"
+widget.write_text(r'''package at.unwetterradar.android.widget
+
+import android.content.Context
+import android.content.Intent
+import androidx.glance.GlanceId
+import androidx.glance.GlanceModifier
+import androidx.glance.LocalSize
+import androidx.glance.action.clickable
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.provideContent
+import androidx.glance.background
+import androidx.glance.layout.*
+import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import at.unwetterradar.android.MainActivity
+import at.unwetterradar.android.data.WarningStore
+import at.unwetterradar.android.data.CurrentWeatherStore
+import at.unwetterradar.android.data.ForecastStore
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+class WarningWidget : GlanceAppWidget() {
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val store = WarningStore(context)
+        val location = store.location()
+        val top = store.warnings().maxByOrNull { it.level }
+        val last = store.lastUpdate()
+        val weather = CurrentWeatherStore(context).read()
+        val forecast = ForecastStore(context).read()
+        val now = System.currentTimeMillis()
+        val refreshIntent = Intent(context, MainActivity::class.java)
+            .putExtra("refresh_now", true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        provideContent {
+            val scale = if (LocalSize.current.height >= 205.dp) 1.20f else 1.0f
+            Column(
+                modifier = GlanceModifier.fillMaxSize().background(Color(0xFF101A2B)).padding((7 * scale).dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(modifier = GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column {
+                        Text("TOM'S WETTER APP", style = TextStyle(color = ColorProvider(Color(0xFF90CAF9)), fontSize = (10 * scale).sp))
+                        Text(SimpleDateFormat("EEE, dd.MM.yyyy · HH:mm", Locale.GERMANY).format(Date(now)),
+                            style = TextStyle(color = ColorProvider(Color.White), fontSize = (9 * scale).sp))
+                    }
+                    Text("↻ Aktualisieren", modifier = GlanceModifier.clickable(actionStartActivity(refreshIntent))
+                        .padding(horizontal = (6 * scale).dp, vertical = (4 * scale).dp).background(Color(0xFF23466A)),
+                        style = TextStyle(color = ColorProvider(Color.White), fontSize = (9 * scale).sp))
+                }
+                Text(location?.third ?: "Standort festlegen",
+                    style = TextStyle(color = ColorProvider(Color(0xFFCFD8DC)), fontSize = (10 * scale).sp))
+                if (weather != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(weather.symbol, style = TextStyle(fontSize = (23 * scale).sp))
+                        Spacer(GlanceModifier.width((6 * scale).dp))
+                        Column {
+                            Text("%.1f °C".format(Locale.GERMANY, weather.temperature),
+                                style = TextStyle(color = ColorProvider(Color.White), fontSize = (18 * scale).sp))
+                            Text("Regen %.1f mm · Wind %.0f km/h".format(Locale.GERMANY, weather.precipitation, weather.windSpeed),
+                                style = TextStyle(color = ColorProvider(Color(0xFFCFD8DC)), fontSize = (8 * scale).sp))
+                            Text("Luftfeuchte " + weather.humidity + "%",
+                                style = TextStyle(color = ColorProvider(Color(0xFFCFD8DC)), fontSize = (8 * scale).sp))
+                        }
+                    }
+                } else Text("Aktuelles Wetter wird geladen …",
+                    style = TextStyle(color = ColorProvider(Color(0xFFCFD8DC)), fontSize = (9 * scale).sp))
+                Text("5-TAGE-PROGNOSE",
+                    style = TextStyle(color = ColorProvider(Color(0xFF90CAF9)), fontSize = (9 * scale).sp))
+                if (forecast != null) {
+                    Row(modifier = GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.SpaceBetween) {
+                        forecast.days.take(5).forEach { day ->
+                            Column(modifier = GlanceModifier.defaultWeight().padding(vertical = (2 * scale).dp),
+                                horizontalAlignment = Alignment.CenterHorizontally) {
+                                val label = runCatching {
+                                    SimpleDateFormat("EEE", Locale.GERMANY).format(
+                                        SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(day.date)!!)
+                                }.getOrDefault(day.date.takeLast(5))
+                                Text(label, style = TextStyle(color = ColorProvider(Color.White), fontSize = (8 * scale).sp))
+                                Text(day.symbol, style = TextStyle(fontSize = (15 * scale).sp))
+                                Text("%.0f°".format(Locale.GERMANY, day.max),
+                                    style = TextStyle(color = ColorProvider(Color.White), fontSize = (9 * scale).sp))
+                                Text("%.0f°".format(Locale.GERMANY, day.min),
+                                    style = TextStyle(color = ColorProvider(Color(0xFFCFD8DC)), fontSize = (8 * scale).sp))
+                                Text("%.1f mm".format(Locale.GERMANY, day.rain),
+                                    style = TextStyle(color = ColorProvider(Color(0xFF90CAF9)), fontSize = (7 * scale).sp))
+                            }
+                        }
+                    }
+                } else Text("Prognose wird geladen …",
+                    style = TextStyle(color = ColorProvider(Color(0xFFCFD8DC)), fontSize = (9 * scale).sp))
+                val warningText = when {
+                    location == null -> "Bitte Standort festlegen"
+                    top == null -> "Keine aktive Unwetterwarnung"
+                    else -> (when (top.level) { 3 -> "ROT"; 2 -> "ORANGE"; else -> "GELB" }) + " · " + top.type + ": " + top.title
+                }
+                Text(warningText, style = TextStyle(
+                    color = ColorProvider(if (top == null) Color(0xFFB0BEC5) else Color(0xFFFFCC80)),
+                    fontSize = (9 * scale).sp))
+                if (last > 0) Text("Warnungen aktualisiert: " + SimpleDateFormat("HH:mm", Locale.GERMANY).format(Date(last)),
+                    style = TextStyle(color = ColorProvider(Color.LightGray), fontSize = (8 * scale).sp))
+            }
+        }
+    }
+}
+
+class WarningWidgetReceiver : GlanceAppWidgetReceiver() {
+    override val glanceAppWidget: GlanceAppWidget = WarningWidget()
+}
+''', encoding="utf-8")
+
+info = Path("app/src/main/res/xml/warning_widget_info.xml")
+x = info.read_text().replace('android:minHeight="170dp"', 'android:minHeight="110dp"')
+info.write_text(x)
+
+manifest = Path("app/src/main/AndroidManifest.xml")
+m = manifest.read_text()
+if 'android.permission.RECEIVE_BOOT_COMPLETED' not in m:
+    m = m.replace('<application ', '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <application ', 1)
+receiver = '''        <receiver android:name=".widget.WidgetClockReceiver" android:enabled="true" android:exported="false">
+            <intent-filter>
+                <action android:name="at.unwetterradar.android.widget.CLOCK_TICK" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+'''
+if 'WidgetClockReceiver' not in m:
+    m = m.replace('    </application>', receiver + '    </application>', 1)
+manifest.write_text(m)
+print("GPS state refresh, place search, adaptive 4x2/4x3 widget and minute clock refresh applied.")
