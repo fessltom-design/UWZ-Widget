@@ -29,6 +29,30 @@ jobs:
           PROJECT="$(find /tmp/uwz-project -type f -name settings.gradle.kts -printf '%h\n' | head -n 1)"
           test -n "$PROJECT" || { echo "settings.gradle.kts fehlt in UWZ.zip"; exit 1; }
           cp -R "$PROJECT"/. .
+      - name: Rename app to Tom's Wetter App
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          res = Path("app/src/main/res")
+          changed = []
+          for p in res.glob("values*/strings.xml"):
+              t = p.read_text(encoding="utf-8")
+              t2, n = re.subn(r'(<string\\s+name="app_name"[^>]*>).*?(</string>)', r'\\1Tom\'s Wetter App\\2', t, count=1, flags=re.S)
+              if n:
+                  p.write_text(t2, encoding="utf-8")
+                  changed.append(str(p))
+          manifest = Path("app/src/main/AndroidManifest.xml")
+          if manifest.exists():
+              t = manifest.read_text(encoding="utf-8")
+              t2 = re.sub(r'(android:label=")[^"]*(")', r'\\1Tom\'s Wetter App\\2', t)
+              if t2 != t:
+                  manifest.write_text(t2, encoding="utf-8")
+                  changed.append(str(manifest))
+          if not changed:
+              raise SystemExit("App-Name konnte nicht gefunden werden")
+          print("App-Name gesetzt auf Tom's Wetter App:", changed)
+          PY
       - name: Give weather edition a separate Android app identity
         run: |
           python3 - <<'PY'
