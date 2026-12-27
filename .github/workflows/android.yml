@@ -140,7 +140,8 @@ class WarningWidget:GlanceAppWidget(){
 }
 class WarningWidgetReceiver:GlanceAppWidgetReceiver(){override val glanceAppWidget:GlanceAppWidget=WarningWidget()}
 '''
-          Path("app/src/main/java/at/unwetterradar/android/widget/WarningWidget.kt").write_text(widget,encoding="utf-8")
+          Path("app/src/main/java/at/unwetterradar/android/widget/WarningWidget.kt").write_text(widget.replace(r"\${", "$"+"{"),encoding="utf-8")
+          weather_file.write_text(weather_file.read_text().replace(r"\${", "$"+"{"),encoding="utf-8")
           wt=worker.read_text()
           if "import at.unwetterradar.android.data.OpenMeteoApi" not in wt:
               wt=wt.replace("import at.unwetterradar.android.data.GeoSphereApi","import at.unwetterradar.android.data.GeoSphereApi\nimport at.unwetterradar.android.data.OpenMeteoApi\nimport at.unwetterradar.android.data.CurrentWeatherStore",1)
