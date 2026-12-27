@@ -55,11 +55,8 @@ jobs:
           if "updateAll" in ws:
               import re
               if "import androidx.glance.appwidget.GlanceAppWidgetManager" not in ws:
-                  ws = ws.replace(
-                      "import androidx.glance.appwidget.GlanceAppWidget",
-                      "import androidx.glance.appwidget.GlanceAppWidgetManager\nimport androidx.glance.appwidget.GlanceAppWidget",
-                      1
-                  )
+                  package_end = ws.find("\n")
+                  ws = ws[:package_end+1] + "import androidx.glance.appwidget.GlanceAppWidgetManager\n" + ws[package_end+1:]
               lines = ws.splitlines()
               replaced = False
               for i, line in enumerate(lines):
