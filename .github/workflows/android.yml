@@ -49,33 +49,24 @@ jobs:
               ".clickable(actionStartActivity(Intent(context, MainActivity::class.java)))"
           )
           p.write_text(s)
-          # Replace the worker's unresolved helper call with the Glance API directly.
+          # Replace the actual call (not a comment mentioning updateAll).
           worker = Path("app/src/main/java/at/unwetterradar/android/worker/WarningRefreshWorker.kt")
           ws = worker.read_text()
-          if "updateAll" in ws:
-              import re
-              if "import androidx.glance.appwidget.GlanceAppWidgetManager" not in ws:
-                  package_end = ws.find("\n")
-                  ws = ws[:package_end+1] + "import androidx.glance.appwidget.GlanceAppWidgetManager\n" + ws[package_end+1:]
-              lines = ws.splitlines()
-              replaced = False
-              for i, line in enumerate(lines):
-                  if "updateAll" in line:
-                      indent = line[:len(line) - len(line.lstrip())]
-                      lines[i:i+1] = [
-                          indent + "val widgetManager = GlanceAppWidgetManager(applicationContext)",
-                          indent + "widgetManager.getGlanceIds(WarningWidget::class.java).forEach { widgetId ->",
-                          indent + "    WarningWidget().update(applicationContext, widgetId)",
-                          indent + "}"
-                      ]
-                      replaced = True
-                      break
-              if not replaced:
-                  raise SystemExit("Could not replace unresolved updateAll call")
-              ws = "\n".join(lines) + "\\n"
-              worker.write_text(ws)
-          else:
-              print("Worker has no updateAll call; no worker patch needed")
+          import re
+          pattern = re.compile(r"^([ \\t]*)WarningWidget\\.updateAll\\s*\\([^\\n]*\\)\\s*;?\\s*$", re.MULTILINE)
+          def replacement(match):
+              indent = match.group(1)
+              return "\\n".join([
+                  indent + "val widgetManager = GlanceAppWidgetManager(applicationContext)",
+                  indent + "widgetManager.getGlanceIds(WarningWidget::class.java).forEach { widgetId ->",
+                  indent + "    WarningWidget().update(applicationContext, widgetId)",
+                  indent + "}"
+              ])
+          ws, count = pattern.subn(replacement, ws)
+          if count == 0:
+              raise SystemExit("Expected call WarningWidget.updateAll(...) not found; worker source was: " + repr(ws))
+          worker.write_text(ws)
+          print(f"Replaced {count} actual updateAll call(s)")
           PY
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
