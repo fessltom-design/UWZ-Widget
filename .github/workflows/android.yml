@@ -29,6 +29,28 @@ jobs:
           PROJECT="$(find /tmp/uwz-project -type f -name settings.gradle.kts -printf '%h\n' | head -n 1)"
           test -n "$PROJECT" || { echo "settings.gradle.kts fehlt in UWZ.zip"; exit 1; }
           cp -R "$PROJECT"/. .
+      - name: Patch Kotlin compile errors
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/src/main/java/at/unwetterradar/android/widget/WarningWidget.kt")
+          s = p.read_text()
+          s = s.replace("import android.content.Context", "import android.content.Context\nimport android.content.Intent")
+          s = s.replace("import androidx.glance.appwidget.GlanceAppWidgetReceiver", "import androidx.glance.appwidget.GlanceAppWidgetReceiver\nimport androidx.glance.appwidget.GlanceAppWidgetManager")
+          s = s.replace(".padding(12.dp).clickable(actionStartActivity<MainActivity>())", ".padding(12.dp).clickable(actionStartActivity(Intent(context, MainActivity::class.java)))")
+          if "suspend fun updateAll(context: Context)" not in s:
+              s = s.replace("\n}\n\nclass WarningWidgetReceiver", """
+              suspend fun updateAll(context: Context) {
+                  val manager = GlanceAppWidgetManager(context)
+                  manager.getGlanceIds(WarningWidget::class.java).forEach { id ->
+                      update(context, id)
+                  }
+              }
+          }
+
+          class WarningWidgetReceiver""")
+          p.write_text(s)
+          PY
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
