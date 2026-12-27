@@ -1,1 +1,1 @@
-Build requested: Tom's Wetter App (manifest-safe rename)
+Build requested: Tom's Wetter App (XML parser rename)
