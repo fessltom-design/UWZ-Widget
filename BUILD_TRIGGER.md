@@ -1,1 +1,1 @@
-Build requested: Tom's Wetter App (XML parser rename)
+Build requested: Tom\'s Wetter App (escaped Android resource apostrophe)
