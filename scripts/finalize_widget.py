@@ -285,3 +285,80 @@ if 'WidgetClockReceiver' not in m:
     m = m.replace('    </application>', receiver + '    </application>', 1)
 manifest.write_text(m)
 print("GPS state refresh, place search, adaptive 4x2/4x3 widget and minute clock refresh applied.")
+
+
+# If the one-shot location lookup has no cached fix, request a fresh GPS fix instead
+# of failing immediately. This also handles first launch after install.
+s = main.read_text()
+gps_imports = [
+    "import com.google.android.gms.location.LocationCallback\n",
+    "import com.google.android.gms.location.LocationRequest\n",
+    "import com.google.android.gms.location.LocationResult\n",
+    "import com.google.android.gms.location.FusedLocationProviderClient\n",
+    "import java.util.concurrent.atomic.AtomicBoolean\n"
+]
+for imp in gps_imports:
+    if imp.strip() not in s:
+        if imp.startswith("import java."):
+            anchor = "import java.util.concurrent.TimeUnit\n"
+        else:
+            anchor = "import com.google.android.gms.location.LocationServices\n"
+        s = s.replace(anchor, anchor + imp, 1)
+
+old_gps = '''                    else gpsStatus.value = "Kein Standort gefunden. Bitte Standortdienste einschalten und im Freien erneut versuchen – oder Breitengrad/Längengrad manuell eingeben."
+                        }
+                        .addOnFailureListener {
+                            gpsStatus.value = "Standort konnte nicht gelesen werden. Bitte Standortberechtigung und GPS prüfen."
+                        }
+                }
+            }
+            .addOnFailureListener {
+                gpsStatus.value = "GPS fehlgeschlagen. Bitte Standortdienste einschalten und die Berechtigung 'Während der Nutzung' erlauben."
+            }
+    }
+
+    private fun saveGps'''
+new_gps = '''                    else requestFreshGpsFix(client)
+                        }
+                        .addOnFailureListener { requestFreshGpsFix(client) }
+                }
+            }
+            .addOnFailureListener { requestFreshGpsFix(client) }
+    }
+
+    @Suppress("MissingPermission")
+    private fun requestFreshGpsFix(client: FusedLocationProviderClient) {
+        gpsStatus.value = "Noch kein gespeicherter GPS-Fix vorhanden – suche den aktuellen Standort …"
+        val completed = AtomicBoolean(false)
+        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 4000L)
+            .setMaxUpdates(1)
+            .build()
+        val callback = object : LocationCallback() {
+            override fun onLocationResult(result: LocationResult) {
+                if (completed.compareAndSet(false, true)) {
+                    client.removeLocationUpdates(this)
+                    val fix = result.lastLocation
+                    if (fix != null) saveGps(fix.latitude, fix.longitude, "GPS-Standort")
+                    else gpsStatus.value = "GPS hat keinen Standort geliefert. Bitte Standortdienste und präzise Berechtigung prüfen."
+                }
+            }
+        }
+        client.requestLocationUpdates(request, callback, Looper.getMainLooper())
+            .addOnFailureListener {
+                if (completed.compareAndSet(false, true)) {
+                    gpsStatus.value = "GPS-Abfrage fehlgeschlagen. Bitte Standortdienste und präzise Berechtigung prüfen."
+                }
+            }
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (completed.compareAndSet(false, true)) {
+                client.removeLocationUpdates(callback)
+                gpsStatus.value = "GPS-Suche dauerte zu lange. Bitte Standortdienste einschalten und erneut versuchen."
+            }
+        }, 20000L)
+    }
+
+    private fun saveGps'''
+if old_gps not in s:
+    raise SystemExit("GPS-Fallback insertion point not found")
+s = s.replace(old_gps, new_gps, 1)
+main.write_text(s)
