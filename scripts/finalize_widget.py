@@ -360,3 +360,8 @@ gps_method = '''    @Suppress("MissingPermission")
     }
 
     private fun saveGps'''
+
+s, count = gps_pattern.subn(gps_method, s, count=1)
+if count != 1:
+    raise SystemExit('GPS method could not be replaced')
+main.write_text(s)
