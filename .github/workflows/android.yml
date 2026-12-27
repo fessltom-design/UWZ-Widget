@@ -53,10 +53,10 @@ jobs:
           worker = Path("app/src/main/java/at/unwetterradar/android/worker/WarningRefreshWorker.kt")
           ws = worker.read_text()
           import re
-          pattern = re.compile(r"^([ \\t]*)WarningWidget\\.updateAll\\s*\\([^\\n]*\\)\\s*;?\\s*$", re.MULTILINE)
+          pattern = re.compile(r"^([ \\t]*)WarningWidget\.updateAll\s*\([^\n]*\)\s*;?\s*$", re.MULTILINE)
           def replacement(match):
               indent = match.group(1)
-              return "\\n".join([
+              return "\n".join([
                   indent + "val widgetManager = GlanceAppWidgetManager(applicationContext)",
                   indent + "widgetManager.getGlanceIds(WarningWidget::class.java).forEach { widgetId ->",
                   indent + "    WarningWidget().update(applicationContext, widgetId)",
