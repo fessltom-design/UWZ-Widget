@@ -71,6 +71,16 @@ jobs:
           worker.write_text(ws)
           print(f"Replaced {count} actual updateAll call(s)")
           PY
+      - name: Upload extracted Android source for editing
+        uses: actions/upload-artifact@v4
+        with:
+          name: UWZ-Android-source
+          path: |
+            app/
+            build.gradle.kts
+            settings.gradle.kts
+            gradle.properties
+          if-no-files-found: error
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
