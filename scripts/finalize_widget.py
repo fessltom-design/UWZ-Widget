@@ -194,13 +194,14 @@ class WarningWidget : GlanceAppWidget() {
                 modifier = GlanceModifier.fillMaxSize().background(Color(0xFF101A2B)).padding((7 * scale).dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(modifier = GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.SpaceBetween,
+                Row(modifier = GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.Start,
                     verticalAlignment = Alignment.CenterVertically) {
                     Column {
                         Text("TOM'S WETTER APP", style = TextStyle(color = ColorProvider(Color(0xFF90CAF9)), fontSize = (10 * scale).sp))
                         Text(SimpleDateFormat("EEE, dd.MM.yyyy · HH:mm", Locale.GERMANY).format(Date(now)),
                             style = TextStyle(color = ColorProvider(Color.White), fontSize = (9 * scale).sp))
                     }
+                    Spacer(GlanceModifier.defaultWeight())
                     Text("↻ Aktualisieren", modifier = GlanceModifier.clickable(actionStartActivity(refreshIntent))
                         .padding(horizontal = (6 * scale).dp, vertical = (4 * scale).dp).background(Color(0xFF23466A)),
                         style = TextStyle(color = ColorProvider(Color.White), fontSize = (9 * scale).sp))
@@ -225,7 +226,7 @@ class WarningWidget : GlanceAppWidget() {
                 Text("5-TAGE-PROGNOSE",
                     style = TextStyle(color = ColorProvider(Color(0xFF90CAF9)), fontSize = (9 * scale).sp))
                 if (forecast != null) {
-                    Row(modifier = GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.SpaceBetween) {
+                    Row(modifier = GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.Start) {
                         forecast.days.take(5).forEach { day ->
                             Column(modifier = GlanceModifier.defaultWeight().padding(vertical = (2 * scale).dp),
                                 horizontalAlignment = Alignment.CenterHorizontally) {
