@@ -440,6 +440,7 @@ weather_path.write_text(w, encoding="utf-8")
 widget_path = base / "widget/WarningWidget.kt"
 g = widget_path.read_text(encoding="utf-8")
 g = g.replace("import androidx.glance.appwidget.action.actionStartActivity", "import androidx.glance.appwidget.action.actionSendBroadcast")
+g = g.replace("import androidx.glance.appwidget.GlanceAppWidgetReceiver", "import androidx.glance.appwidget.GlanceAppWidgetReceiver\\nimport androidx.glance.appwidget.SizeMode")
 g = g.replace("import at.unwetterradar.android.MainActivity\n", "")
 g = g.replace("import java.util.Locale\n", "import java.util.Locale\nimport java.util.TimeZone\n")
 g = g.replace('''        val refreshIntent = Intent(context, MainActivity::class.java)
