@@ -392,6 +392,134 @@ jobs:
                       lat<48.0 && lon>=16.2 -> "burgenland"''')
           p.write_text(s)
           PY
+      - name: Modernize widget layout and manual refresh action
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          main=Path("app/src/main/java/at/unwetterradar/android/MainActivity.kt")
+          s=main.read_text()
+          s=s.replace("onRefresh = { enqueueRefresh() }","onRefresh = { requestGps() }")
+          marker="                  ) }\n              }"
+          # The refresh intent is handled after the UI has been installed.
+          if 'intent.getBooleanExtra("refresh_now", false)' not in s:
+              s=s.replace(marker, '                  ) }\n                  if (intent.getBooleanExtra("refresh_now", false)) requestGps()\n              }', 1)
+          main.write_text(s)
+          widget=Path("app/src/main/java/at/unwetterradar/android/widget/WarningWidget.kt")
+          widget.write_text(r'''package at.unwetterradar.android.widget
+          import android.content.Context
+          import android.content.Intent
+          import androidx.glance.GlanceId
+          import androidx.glance.GlanceModifier
+          import androidx.glance.action.clickable
+          import androidx.glance.appwidget.GlanceAppWidget
+          import androidx.glance.appwidget.GlanceAppWidgetReceiver
+          import androidx.glance.appwidget.action.actionStartActivity
+          import androidx.glance.appwidget.provideContent
+          import androidx.glance.background
+          import androidx.glance.layout.*
+          import androidx.glance.text.Text
+          import androidx.glance.text.TextStyle
+          import androidx.glance.unit.ColorProvider
+          import androidx.compose.ui.graphics.Color
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.unit.sp
+          import at.unwetterradar.android.MainActivity
+          import at.unwetterradar.android.data.WarningStore
+          import at.unwetterradar.android.data.CurrentWeatherStore
+          import at.unwetterradar.android.data.ForecastStore
+          import java.text.SimpleDateFormat
+          import java.util.Date
+          import java.util.Locale
+          class WarningWidget:GlanceAppWidget(){
+           override suspend fun provideGlance(context:Context,id:GlanceId){
+            val store=WarningStore(context)
+            val location=store.location()
+            val top=store.warnings().maxByOrNull{it.level}
+            val last=store.lastUpdate()
+            val weather=CurrentWeatherStore(context).read()
+            val forecast=ForecastStore(context).read()
+            val now=System.currentTimeMillis()
+            val refreshIntent=Intent(context,MainActivity::class.java).putExtra("refresh_now",true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            provideContent{
+             Column(modifier=GlanceModifier.fillMaxSize().background(Color(0xFF101A2B)).padding(10.dp),verticalAlignment=Alignment.CenterVertically){
+              Row(modifier=GlanceModifier.fillMaxWidth(),horizontalAlignment=Alignment.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
+               Column{
+                Text("UNWETTERRADAR",style=TextStyle(color=ColorProvider(Color(0xFF90CAF9)),fontSize=11.sp))
+                Text(SimpleDateFormat("EEE, dd.MM.yyyy · HH:mm",Locale.GERMANY).format(Date(now)),style=TextStyle(color=ColorProvider(Color.White),fontSize=10.sp))
+               }
+               Text("↻ Aktualisieren",modifier=GlanceModifier.clickable(actionStartActivity(refreshIntent)).padding(horizontal=8.dp,vertical=6.dp).background(Color(0xFF23466A)),style=TextStyle(color=ColorProvider(Color.White),fontSize=10.sp))
+              }
+              Text(location?.third?:"Standort festlegen",style=TextStyle(color=ColorProvider(Color(0xFFCFD8DC)),fontSize=11.sp))
+              if(weather!=null){
+               Row(verticalAlignment=Alignment.CenterVertically){
+                Text(weather.symbol,style=TextStyle(fontSize=27.sp));Spacer(GlanceModifier.width(8.dp))
+                Column{
+                 Text("%.1f °C".format(Locale.GERMANY,weather.temperature),style=TextStyle(color=ColorProvider(Color.White),fontSize=21.sp))
+                 Text("Regen %.1f mm · Wind %.0f km/h".format(Locale.GERMANY,weather.precipitation,weather.windSpeed),style=TextStyle(color=ColorProvider(Color(0xFFCFD8DC)),fontSize=10.sp))
+                 Text("Luftfeuchte ${weather.humidity}%",style=TextStyle(color=ColorProvider(Color(0xFFCFD8DC)),fontSize=10.sp))
+                }
+               }
+              }else Text("Aktuelles Wetter wird geladen …",style=TextStyle(color=ColorProvider(Color(0xFFCFD8DC)),fontSize=11.sp))
+              Text("5-TAGE-PROGNOSE",style=TextStyle(color=ColorProvider(Color(0xFF90CAF9)),fontSize=10.sp))
+              if(forecast!=null){
+               Row(modifier=GlanceModifier.fillMaxWidth(),horizontalAlignment=Alignment.SpaceBetween){
+                forecast.days.take(5).forEach { day ->
+                 Column(modifier=GlanceModifier.width(56.dp).padding(vertical=4.dp),horizontalAlignment=Alignment.CenterHorizontally){
+                  val dayLabel=runCatching{SimpleDateFormat("EEE",Locale.GERMANY).format(SimpleDateFormat("yyyy-MM-dd",Locale.US).parse(day.date)!!)}.getOrDefault(day.date.takeLast(5))
+                  Text(dayLabel,style=TextStyle(color=ColorProvider(Color.White),fontSize=9.sp))
+                  Text(day.symbol,style=TextStyle(fontSize=17.sp))
+                  Text("%.0f°".format(Locale.GERMANY,day.max),style=TextStyle(color=ColorProvider(Color.White),fontSize=10.sp))
+                  Text("%.0f°".format(Locale.GERMANY,day.min),style=TextStyle(color=ColorProvider(Color(0xFFCFD8DC)),fontSize=9.sp))
+                  Text("%.1f mm".format(Locale.GERMANY,day.rain),style=TextStyle(color=ColorProvider(Color(0xFF90CAF9)),fontSize=8.sp))
+                 }
+                }
+               }
+              }else Text("Prognose wird geladen …",style=TextStyle(color=ColorProvider(Color(0xFFCFD8DC)),fontSize=10.sp))
+              Text(when{location==null->"Bitte Standort festlegen";top==null->"Keine aktive Unwetterwarnung";else->"${when(top.level){3->"ROT";2->"ORANGE";else->"GELB"}} · ${top.type}: ${top.title}"},style=TextStyle(color=ColorProvider(if(top==null)Color(0xFFB0BEC5) else Color(0xFFFFCC80)),fontSize=10.sp))
+              if(last>0)Text("Warnungen aktualisiert: ${SimpleDateFormat("HH:mm",Locale.GERMANY).format(Date(last))}",style=TextStyle(color=ColorProvider(Color.LightGray),fontSize=9.sp))
+             }
+            }
+           }
+          }
+          class WarningWidgetReceiver:GlanceAppWidgetReceiver(){override val glanceAppWidget:GlanceAppWidget=WarningWidget()}
+          '''.replaceAll(r'\$\{', '
+        uses: actions/upload-artifact@v4
+        with:
+          name: UWZ-Android-source
+          path: |
+            app/
+            build.gradle.kts
+            settings.gradle.kts
+            gradle.properties
+          if-no-files-found: error
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Build debug APK
+        run: gradle --no-daemon :app:assembleDebug --stacktrace
+      - name: Verify APK install metadata and signature
+        run: |
+          APK="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$APK"
+          echo "APK_FILE=$APK"
+          ls -lh "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | head -40
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -v 4 "$APK"
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: UWZ-Widget-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
++'{'),encoding="utf-8")
+          info=Path("app/src/main/res/xml/warning_widget_info.xml")
+          if info.exists():
+           info.write_text(info.read_text().replace('android:minHeight="170dp"','android:minHeight="300dp"'),encoding="utf-8")
+          print("Widget mit Uhrzeit, fünf Prognosetagen nebeneinander und GPS-Aktualisierungsschaltfläche aktualisiert.")
+          PY
       - name: Upload extracted Android source for editing
         uses: actions/upload-artifact@v4
         with:
