@@ -185,6 +185,7 @@ class WarningWidget : GlanceAppWidget() {
         val weather = CurrentWeatherStore(context).read()
         val forecast = ForecastStore(context).read()
         val now = System.currentTimeMillis()
+        val gpsZone = TimeZone.getTimeZone(weather?.timeZone ?: "Europe/Vienna")
         val refreshIntent = Intent(context, MainActivity::class.java)
             .putExtra("refresh_now", true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
@@ -425,8 +426,7 @@ g = g.replace("LocalSize.current.height >= 205.dp) 1.20f else 1.0f", "LocalSize.
 g = g.replace("actionStartActivity(refreshIntent)", "actionSendBroadcast(refreshIntent)")
 g = g.replace('''                Row(
                     modifier = GlanceModifier.fillMaxWidth(),''',
-'''                val gpsZone = TimeZone.getTimeZone(weather?.timeZone ?: "Europe/Vienna")
-                Row(
+'''                Row(
                     modifier = GlanceModifier.fillMaxWidth(),''',1)
 g = g.replace('''Text(SimpleDateFormat("EEE, dd.MM.yyyy · HH:mm", Locale.GERMANY).format(Date(now)),''',
 '''Text("GPS-Ortszeit · " + SimpleDateFormat("EEE, dd.MM.yyyy · HH:mm", Locale.GERMANY).apply { timeZone = gpsZone }.format(Date(now)),''',1)
