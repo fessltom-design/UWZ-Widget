@@ -43,7 +43,7 @@ jobs:
               m = re.search(r'(defaultConfig\s*\{)', s)
               if not m:
                   raise SystemExit("defaultConfig-Block nicht gefunden")
-              s = s[:m.end()] + '\n        applicationIdSuffix = ".weather"' + s[m.end():]
+              s = s[:m.end()] + '\n        applicationIdSuffix = ".forecast"' + s[m.end():]
           p.write_text(s)
           print("Separate Paketkennung aktiviert:", p)
           PY
