@@ -140,7 +140,7 @@ class WidgetClockReceiver : BroadcastReceiver() {
             val intent = Intent(context, WidgetClockReceiver::class.java).setAction(ACTION_TICK)
             val pending = PendingIntent.getBroadcast(context, 4102, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            alarm.setInexactRepeating(AlarmManager.ELAPSED_REALTIME,
+            alarm.setInexactRepeating(AlarmManager.ELAPSED_REALTIME_WAKEUP,
                 SystemClock.elapsedRealtime() + 60_000L, 60_000L, pending)
         }
     }
@@ -177,6 +177,8 @@ import java.util.Date
 import java.util.Locale
 
 class WarningWidget : GlanceAppWidget() {
+    override val sizeMode = SizeMode.Exact
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val store = WarningStore(context)
         val location = store.location()
@@ -192,7 +194,7 @@ class WarningWidget : GlanceAppWidget() {
             .putExtra("refresh_now", true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         provideContent {
-            val scale = if (LocalSize.current.height >= 145.dp) 1.40f else 1.0f
+            val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 1.0f
             Column(
                 modifier = GlanceModifier.fillMaxSize().background(widgetBackground).padding((7 * scale).dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -368,6 +370,27 @@ gps_method = '''    @Suppress("MissingPermission")
 s, count = gps_pattern.subn(gps_method, s, count=1)
 if count != 1:
     raise SystemExit('GPS method could not be replaced')
+
+# Resolve GPS coordinates to a locality name before saving the location.
+save_pattern = re.compile(r'    private fun saveGps\(lat: Double, lon: Double, label: String\) \{.*?\n    \}', re.S)
+save_method = '''    private fun saveGps(lat: Double, lon: Double, label: String) {
+        gpsStatus.value = "GPS-Standort wird einem Ortsnamen zugeordnet …"
+        Executors.newSingleThreadExecutor().execute {
+            val placeName = runCatching {
+                Geocoder(this, Locale.getDefault()).getFromLocation(lat, lon, 1)
+                    ?.firstOrNull()
+                    ?.let { address -> address.locality ?: address.subAdminArea ?: address.subLocality ?: address.adminArea }
+            }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Aktueller Standort"
+            runOnUiThread {
+                store.saveLocation(lat, lon, placeName, false)
+                gpsStatus.value = "Gespeicherter Standort: " + placeName
+                enqueueRefresh()
+            }
+        }
+    }'''
+s, save_count = save_pattern.subn(save_method, s, count=1)
+if save_count != 1:
+    raise SystemExit("saveGps method could not be replaced")
 main.write_text(s)
 
 
@@ -470,5 +493,9 @@ info = Path("app/src/main/res/xml/warning_widget_info.xml")
 x = info.read_text(encoding="utf-8")
 if 'android:resizeMode="horizontal|vertical"' not in x:
     x = x.replace('android:resizeMode="horizontal"', 'android:resizeMode="horizontal|vertical"')
+if 'android:minResizeHeight=' not in x:
+    x = x.replace('android:minHeight="110dp"', 'android:minHeight="110dp"\n    android:minResizeHeight="110dp"')
+if 'android:maxResizeHeight=' not in x:
+    x = x.replace('android:minResizeHeight="110dp"', 'android:minResizeHeight="110dp"\n    android:maxResizeHeight="280dp"')
 info.write_text(x, encoding="utf-8")
 print("GPS-local time, sunrise/sunset-aware night icons, scaled 4x3 content and widget-only refresh applied.")
