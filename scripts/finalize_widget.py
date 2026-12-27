@@ -186,13 +186,15 @@ class WarningWidget : GlanceAppWidget() {
         val forecast = ForecastStore(context).read()
         val now = System.currentTimeMillis()
         val gpsZone = TimeZone.getTimeZone(weather?.timeZone ?: "Europe/Vienna")
+        val isNight = weather != null && weather.sunrise > 0L && weather.sunset > 0L && (now < weather.sunrise || now >= weather.sunset)
+        val widgetBackground = when { isNight -> Color(0xFF101A2B); weather?.precipitation ?: 0.0 > 0.1 -> Color(0xFF263746); weather?.weatherCode == 0 -> Color(0xFF315C83); else -> Color(0xFF40515F) }
         val refreshIntent = Intent(context, MainActivity::class.java)
             .putExtra("refresh_now", true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         provideContent {
-            val scale = if (LocalSize.current.height >= 205.dp) 1.20f else 1.0f
+            val scale = if (LocalSize.current.height >= 145.dp) 1.40f else 1.0f
             Column(
-                modifier = GlanceModifier.fillMaxSize().background(Color(0xFF101A2B)).padding((7 * scale).dp),
+                modifier = GlanceModifier.fillMaxSize().background(widgetBackground).padding((7 * scale).dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(modifier = GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.Start,
