@@ -33,25 +33,38 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          widget = Path("app/src/main/java/at/unwetterradar/android/widget/WarningWidget.kt")
-          s = widget.read_text()
+          p = Path("app/src/main/java/at/unwetterradar/android/widget/WarningWidget.kt")
+          s = p.read_text()
+          # Insert imports as real source lines, never literal backslash-n text.
           if "import android.content.Intent" not in s:
-              s = s.replace("import android.content.Context", "import android.content.Context\\nimport android.content.Intent")
+              s = s.replace("import android.content.Context", "import android.content.Context\nimport android.content.Intent", 1)
+          if "import androidx.glance.appwidget.GlanceAppWidgetManager" not in s:
+              s = s.replace(
+                  "import androidx.glance.appwidget.GlanceAppWidgetReceiver",
+                  "import androidx.glance.appwidget.GlanceAppWidgetReceiver\nimport androidx.glance.appwidget.GlanceAppWidgetManager",
+                  1
+              )
           s = s.replace(
               ".clickable(actionStartActivity<MainActivity>())",
               ".clickable(actionStartActivity(Intent(context, MainActivity::class.java)))"
           )
-          if "import androidx.glance.appwidget.GlanceAppWidgetManager" not in s:
-              s = s.replace(
-                  "import androidx.glance.appwidget.GlanceAppWidgetReceiver",
-                  "import androidx.glance.appwidget.GlanceAppWidgetReceiver\\nimport androidx.glance.appwidget.GlanceAppWidgetManager"
-              )
+          # Add a companion helper callable by the periodic worker.
           if "suspend fun updateAll(context: Context)" not in s:
-              s = s.replace(
-                  "\\n}\\n\\nclass WarningWidgetReceiver",
-                  "\\n    suspend fun updateAll(context: Context) {\\n        val manager = GlanceAppWidgetManager(context)\\n        manager.getGlanceIds(WarningWidget::class.java).forEach { id -> update(context, id) }\\n    }\\n}\\n\\nclass WarningWidgetReceiver"
-              )
-          widget.write_text(s)
+              marker = "\n}\n\nclass WarningWidgetReceiver"
+              addition = """
+              companion object {
+                  suspend fun updateAll(context: Context) {
+                      val manager = GlanceAppWidgetManager(context)
+                      manager.getGlanceIds(WarningWidget::class.java).forEach { id ->
+                          WarningWidget().update(context, id)
+                      }
+                  }
+              }
+              """
+              if marker not in s:
+                  raise SystemExit("Widget class end marker not found; refusing unsafe patch")
+              s = s.replace(marker, "\n" + addition + "\n}\n\nclass WarningWidgetReceiver", 1)
+          p.write_text(s)
           PY
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
