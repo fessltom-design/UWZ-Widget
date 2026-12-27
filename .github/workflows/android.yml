@@ -368,6 +368,133 @@ jobs:
               }
           }
           EOF
+      - name: Add five-day forecast and ORF weather source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          base = Path("app/src/main/java/at/unwetterradar/android")
+          forecast = r'''package at.unwetterradar.android.data
+          import android.content.Context
+          import android.text.Html
+          import okhttp3.OkHttpClient
+          import okhttp3.Request
+          import org.json.JSONObject
+          import java.util.concurrent.TimeUnit
+
+          data class DayForecast(val date:String,val min:Double,val max:Double,val rain:Double,val code:Int) {
+              val symbol:String get() = when(code) {
+                  0 -> "☀️"; 1 -> "🌤️"; 2 -> "⛅"; 3 -> "☁️"
+                  45,48 -> "🌫️"; 51,53,55,56,57 -> "🌦️"
+                  61,63,65,66,67,80,81,82 -> "🌧️"
+                  71,73,75,77,85,86 -> "🌨️"; 95,96,99 -> "⛈️"
+                  else -> "🌡️"
+              }
+          }
+          data class ForecastBundle(val days:List<DayForecast>,val orfText:String,val updated:Long)
+          class ForecastStore(context:Context) {
+              private val prefs=context.getSharedPreferences("forecast_data",Context.MODE_PRIVATE)
+              fun save(days:List<DayForecast>,orf:String) {
+                  val arr=org.json.JSONArray()
+                  days.forEach { arr.put(org.json.JSONObject().put("date",it.date).put("min",it.min).put("max",it.max).put("rain",it.rain).put("code",it.code)) }
+                  prefs.edit().putString("days",arr.toString()).putString("orf",orf).putLong("updated",System.currentTimeMillis()).apply()
+              }
+              fun read():ForecastBundle? {
+                  val raw=prefs.getString("days",null) ?: return null
+                  val arr=org.json.JSONArray(raw)
+                  val days=(0 until arr.length()).map { val o=arr.getJSONObject(it); DayForecast(o.getString("date"),o.getDouble("min"),o.getDouble("max"),o.getDouble("rain"),o.getInt("code")) }
+                  return ForecastBundle(days,prefs.getString("orf","") ?: "",prefs.getLong("updated",0L))
+              }
+          }
+          class ForecastApi {
+              private val client=OkHttpClient.Builder().callTimeout(20,TimeUnit.SECONDS).build()
+              private fun get(url:String):String = client.newCall(Request.Builder().url(url).header("User-Agent","UnwetterRadar Android").build()).execute().use {
+                  if(!it.isSuccessful) error("HTTP §{it.code}")
+                  it.body?.string() ?: error("Leere Antwort")
+              }
+              fun load(lat:Double,lon:Double):Pair<List<DayForecast>,String> {
+                  val url="https://api.open-meteo.com/v1/forecast?latitude=§{lat}&longitude=§{lon}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum&forecast_days=5&timezone=auto"
+                  val d=JSONObject(get(url)).getJSONObject("daily")
+                  val dates=d.getJSONArray("time"); val hi=d.getJSONArray("temperature_2m_max"); val lo=d.getJSONArray("temperature_2m_min"); val rain=d.getJSONArray("precipitation_sum"); val code=d.getJSONArray("weather_code")
+                  val days=(0 until dates.length()).map { DayForecast(dates.getString(it),lo.getDouble(it),hi.getDouble(it),rain.getDouble(it),code.getInt(it)) }
+                  val region=when {
+                      lat>=48.0 && lon>=15.5 -> "noe"
+                      lat>=48.0 && lon<15.5 -> "wien"
+                      lat<47.6 && lon>=14.5 -> "stmk"
+                      lat<47.6 -> "ktn"
+                      else -> "oes"
+                  }
+                  val html=runCatching { get("https://wetter.orf.at/§{region}/prognose") }.recoverCatching { get("https://wetter.orf.at/oes/prognose") }.getOrNull()
+                  val text=html?.let { Html.fromHtml(it,Html.FROM_HTML_MODE_COMPACT).toString() }
+                  val lines=text?.lines()?.map { it.replace(Regex("\\s+")," ").trim() }?.filter { it.length>55 }?.distinct().orEmpty()
+                  val narrative=lines.filter { line ->
+                      val l=line.lowercase()
+                      l.contains("morgen") || l.contains("übermorgen") || l.contains("trend") || l.contains("wetter") || l.contains("höchstwerte") || l.contains("schneefallgrenze")
+                  }.take(6).joinToString("\n")
+                  return days to narrative.ifBlank { "ORF-Prognosetext derzeit nicht abrufbar. Die ORF-Prognose ist über wetter.ORF.at erreichbar." }
+              }
+          }
+          '''
+          (base / "data/Forecast.kt").write_text(forecast.replace("§", "$"), encoding="utf-8")
+          worker=base / "worker/WarningRefreshWorker.kt"
+          w=worker.read_text()
+          w=w.replace("import at.unwetterradar.android.data.CurrentWeatherStore", "import at.unwetterradar.android.data.CurrentWeatherStore\nimport at.unwetterradar.android.data.ForecastApi\nimport at.unwetterradar.android.data.ForecastStore")
+          w=w.replace("            runCatching { CurrentWeatherStore(applicationContext).save(OpenMeteoApi().current(location.first, location.second)) }", "            runCatching { CurrentWeatherStore(applicationContext).save(OpenMeteoApi().current(location.first, location.second)) }\n            runCatching { val f=ForecastApi().load(location.first,location.second); ForecastStore(applicationContext).save(f.first,f.second) }")
+          worker.write_text(w)
+          main=base / "MainActivity.kt"
+          m=main.read_text()
+          m=m.replace("import at.unwetterradar.android.data.WarningStore", "import at.unwetterradar.android.data.WarningStore\nimport at.unwetterradar.android.data.ForecastStore")
+          m=m.replace("            store = store,\n            gpsStatus", "            store = store,\n            appContext = applicationContext,\n            gpsStatus")
+          m=m.replace("    store: WarningStore,\n    gpsStatus", "    store: WarningStore,\n    appContext: android.content.Context,\n    gpsStatus")
+          m=m.replace("    val updated = remember(revision) { store.lastUpdate() }", "    val updated = remember(revision) { store.lastUpdate() }\n    val forecast = remember(revision) { ForecastStore(appContext).read() }")
+          needle='                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {\n                    Text(if (tab == 0) "Aktuelle Warnlage" else "Wetterwarnungen", style = MaterialTheme.typography.titleLarge)'
+          block='''                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                        Text("5-Tage-Prognose", style = MaterialTheme.typography.titleLarge)
+                        Text("Open-Meteo · Tagesprognose", style = MaterialTheme.typography.labelSmall)
+                        if (forecast == null) Text("Prognose wird beim nächsten Wetterabruf geladen.")
+                        else forecast.days.forEach { day ->
+                            Row(Modifier.fillMaxWidth().padding(vertical=5.dp), horizontalArrangement=Arrangement.SpaceBetween) {
+                                Text(day.date.takeLast(5)); Text(day.symbol)
+                                Text("%.0f° / %.0f°".format(java.util.Locale.GERMANY,day.min,day.max))
+                                Text("%.1f mm".format(java.util.Locale.GERMANY,day.rain))
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text("ORF-Wetterredaktion", style = MaterialTheme.typography.titleMedium)
+                        Text(forecast?.orfText ?: "ORF-Zusatzprognose wird geladen.", style = MaterialTheme.typography.bodySmall)
+                        Text("Quellen: Open-Meteo und wetter.ORF.at · Prognosen getrennt ausgewiesen.", style = MaterialTheme.typography.labelSmall)
+                        if (forecast != null) Text("Aktualisiert: §{java.text.DateFormat.getDateTimeInstance().format(forecast.updated)}", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+          '''+needle
+          if needle not in m: raise SystemExit("App-Einfügepunkt nicht gefunden")
+          m=m.replace(needle,block).replace("§","$")
+          main.write_text(m)
+          widget=base / "widget/WarningWidget.kt"
+          g=widget.read_text()
+          g=g.replace("import at.unwetterradar.android.data.CurrentWeatherStore", "import at.unwetterradar.android.data.CurrentWeatherStore\nimport at.unwetterradar.android.data.ForecastStore")
+          g=g.replace("val weather=CurrentWeatherStore(context).read()", "val weather=CurrentWeatherStore(context).read();val forecast=ForecastStore(context).read()")
+          point='    Text(when{location==null->"App öffnen und Standort wählen";'
+          i=g.find(point)
+          if i<0: raise SystemExit("Widget-Einfügepunkt nicht gefunden")
+          rows='''    if(forecast!=null){
+     Text("5-Tage-Prognose",style=TextStyle(color=ColorProvider(Color(0xFF90CAF9)),fontSize=10.sp))
+     forecast.days.take(5).forEach { day ->
+      Row(verticalAlignment=Alignment.CenterVertically){
+       Text(day.date.takeLast(5),modifier=GlanceModifier.width(42.dp),style=TextStyle(color=ColorProvider(Color.White),fontSize=9.sp))
+       Text(day.symbol,modifier=GlanceModifier.width(30.dp),style=TextStyle(fontSize=12.sp))
+       Text("%.0f°/%.0f° · %.1f mm".format(java.util.Locale.GERMANY,day.min,day.max,day.rain),style=TextStyle(color=ColorProvider(Color(0xFFCFD8DC)),fontSize=9.sp))
+      }
+     }
+    }
+          '''
+          g=g[:i]+rows+g[i:]
+          widget.write_text(g)
+          info=Path("app/src/main/res/xml/warning_widget_info.xml")
+          info.write_text(info.read_text().replace('android:minHeight="170dp"','android:minHeight="270dp"'))
+          print("Forecast and ORF integration patched.")
+          PY
       - name: Upload extracted Android source for editing
         uses: actions/upload-artifact@v4
         with:
