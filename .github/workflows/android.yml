@@ -57,7 +57,7 @@ jobs:
               if "import androidx.glance.appwidget.GlanceAppWidgetManager" not in ws:
                   ws = ws.replace(
                       "import androidx.glance.appwidget.GlanceAppWidget",
-                      "import androidx.glance.appwidget.GlanceAppWidgetManager\\nimport androidx.glance.appwidget.GlanceAppWidget",
+                      "import androidx.glance.appwidget.GlanceAppWidgetManager\nimport androidx.glance.appwidget.GlanceAppWidget",
                       1
                   )
               lines = ws.splitlines()
@@ -75,7 +75,7 @@ jobs:
                       break
               if not replaced:
                   raise SystemExit("Could not replace unresolved updateAll call")
-              ws = "\\n".join(lines) + "\\n"
+              ws = "\n".join(lines) + "\\n"
               worker.write_text(ws)
           else:
               print("Worker has no updateAll call; no worker patch needed")
