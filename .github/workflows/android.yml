@@ -53,8 +53,8 @@ jobs:
           worker = Path("app/src/main/java/at/unwetterradar/android/worker/WarningRefreshWorker.kt")
           ws = worker.read_text()
           if "import androidx.glance.appwidget.GlanceAppWidgetManager" not in ws:
-              package_end = ws.find("\\n")
-              ws = ws[:package_end+1] + "import androidx.glance.appwidget.GlanceAppWidgetManager\\n" + ws[package_end+1:]
+              package_end = ws.find("\n")
+              ws = ws[:package_end+1] + "import androidx.glance.appwidget.GlanceAppWidgetManager\n" + ws[package_end+1:]
           import re
           pattern = re.compile(r"^([ \\t]*)WarningWidget\.updateAll\s*\([^\n]*\)\s*;?\s*$", re.MULTILINE)
           def replacement(match):
