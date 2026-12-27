@@ -1,0 +1,38 @@
+name: Build Android APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Extract Android project
+        run: |
+          mkdir -p /tmp/uwz-project
+          unzip -q UWZ.zip -d /tmp/uwz-project
+          PROJECT="$(find /tmp/uwz-project -type f -name settings.gradle.kts -printf '%h\n' | head -n 1)"
+          if [ -z "$PROJECT" ]; then
+            echo "settings.gradle.kts was not found inside UWZ.zip"
+            exit 1
+          fi
+          cp -R "$PROJECT"/. .
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build debug APK
+        run: gradle assembleDebug --stacktrace
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: UWZ-Widget-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
