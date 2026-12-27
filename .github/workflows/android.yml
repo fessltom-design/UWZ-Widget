@@ -170,6 +170,204 @@ jobs:
 
           print(f"Replaced {count} actual updateAll call(s)")
           PY
+      - name: Fix reliable GPS location selection and feedback
+        run: |
+          cat > app/src/main/java/at/unwetterradar/android/MainActivity.kt <<'EOF'
+          package at.unwetterradar.android
+
+          import android.Manifest
+          import android.content.pm.PackageManager
+          import android.os.Build
+          import android.os.Bundle
+          import androidx.activity.ComponentActivity
+          import androidx.activity.compose.setContent
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.rememberScrollState
+          import androidx.compose.foundation.verticalScroll
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.unit.dp
+          import androidx.core.content.ContextCompat
+          import androidx.work.*
+          import at.unwetterradar.android.data.WarningStore
+          import at.unwetterradar.android.worker.WarningRefreshWorker
+          import com.google.android.gms.location.LocationServices
+          import com.google.android.gms.location.Priority
+          import com.google.android.gms.tasks.CancellationTokenSource
+          import java.util.concurrent.TimeUnit
+
+          class MainActivity : ComponentActivity() {
+              private lateinit var store: WarningStore
+              private val gpsStatus = mutableStateOf("")
+              private val locationPermission = registerForActivityResult(
+                  ActivityResultContracts.RequestMultiplePermissions()
+              ) { grants ->
+                  if (grants.values.any { it }) fetchCurrentGps()
+                  else gpsStatus.value = "Standortberechtigung wurde verweigert. Bitte in den Android-App-Einstellungen erlauben."
+              }
+              private val notificationPermission = registerForActivityResult(
+                  ActivityResultContracts.RequestPermission()
+              ) { }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  store = WarningStore(this)
+                  scheduleRefresh()
+                  if (Build.VERSION.SDK_INT >= 33 &&
+                      ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                      notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                  }
+                  setContent { Dashboard(
+                      store = store,
+                      gpsStatus = gpsStatus.value,
+                      onGps = { requestGps() },
+                      onManual = { lat, lon, label ->
+                          store.saveLocation(lat, lon, label.ifBlank { "Manueller Standort" }, true)
+                          gpsStatus.value = "Standort gespeichert."
+                          enqueueRefresh()
+                      },
+                      onRefresh = { enqueueRefresh() }
+                  ) }
+              }
+
+              private fun requestGps() {
+                  val fine = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                  val coarse = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                  if (fine || coarse) fetchCurrentGps()
+                  else locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+              }
+
+              @Suppress("MissingPermission")
+              private fun fetchCurrentGps() {
+                  gpsStatus.value = "Standort wird ermittelt … Bitte GPS/Standort am Handy einschalten."
+                  val client = LocationServices.getFusedLocationProviderClient(this)
+                  val token = CancellationTokenSource()
+                  client.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, token.token)
+                      .addOnSuccessListener { location ->
+                          if (location != null) {
+                              saveGps(location.latitude, location.longitude, "GPS-Standort")
+                          } else {
+                              client.lastLocation
+                                  .addOnSuccessListener { last ->
+                                      if (last != null) saveGps(last.latitude, last.longitude, "Letzter GPS-Standort")
+                                      else gpsStatus.value = "Kein Standort gefunden. Bitte Standortdienste einschalten und im Freien erneut versuchen – oder Breitengrad/Längengrad manuell eingeben."
+                                  }
+                                  .addOnFailureListener {
+                                      gpsStatus.value = "Standort konnte nicht gelesen werden. Bitte Standortberechtigung und GPS prüfen."
+                                  }
+                          }
+                      }
+                      .addOnFailureListener {
+                          gpsStatus.value = "GPS fehlgeschlagen. Bitte Standortdienste einschalten und die Berechtigung 'Während der Nutzung' erlauben."
+                      }
+              }
+
+              private fun saveGps(lat: Double, lon: Double, label: String) {
+                  store.saveLocation(lat, lon, label, false)
+                  gpsStatus.value = "Standort erfolgreich gespeichert: %.5f, %.5f".format(java.util.Locale.US, lat, lon)
+                  enqueueRefresh()
+              }
+
+              private fun scheduleRefresh() {
+                  val request = PeriodicWorkRequestBuilder<WarningRefreshWorker>(15, TimeUnit.MINUTES).build()
+                  WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+                      "warning-refresh", ExistingPeriodicWorkPolicy.UPDATE, request
+                  )
+              }
+
+              private fun enqueueRefresh() {
+                  WorkManager.getInstance(this).enqueue(OneTimeWorkRequestBuilder<WarningRefreshWorker>().build())
+              }
+          }
+
+          @Composable
+          private fun Dashboard(
+              store: WarningStore,
+              gpsStatus: String,
+              onGps: () -> Unit,
+              onManual: (Double, Double, String) -> Unit,
+              onRefresh: () -> Unit
+          ) {
+              var tab by remember { mutableIntStateOf(0) }
+              var locationExpanded by remember { mutableStateOf(false) }
+              var lat by remember { mutableStateOf("") }
+              var lon by remember { mutableStateOf("") }
+              var label by remember { mutableStateOf("") }
+              var revision by remember { mutableIntStateOf(0) }
+              var validationError by remember { mutableStateOf("") }
+              val location = remember(revision) { store.location() }
+              val warnings = remember(revision) { store.warnings() }
+              val updated = remember(revision) { store.lastUpdate() }
+              MaterialTheme(colorScheme = darkColorScheme()) {
+                  Scaffold(bottomBar = {
+                      NavigationBar {
+                          NavigationBarItem(selected = tab == 0, onClick = { tab = 0 }, icon = { Text("⌂") }, label = { Text("Übersicht") })
+                          NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, icon = { Text("!") }, label = { Text("Warnungen") })
+                      }
+                  }) { padding ->
+                      Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp)) {
+                          Text("UnwetterRadar", style = MaterialTheme.typography.headlineMedium)
+                          Spacer(Modifier.height(12.dp))
+                          Card(shape = RoundedCornerShape(16.dp)) {
+                              Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                                  Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                      Text("Beobachtungsort", style = MaterialTheme.typography.titleMedium)
+                                      TextButton(onClick = { locationExpanded = !locationExpanded }) { Text(if (locationExpanded) "Schließen" else "Ändern") }
+                                  }
+                                  Text(location?.third ?: "Noch kein Standort festgelegt")
+                                  if (locationExpanded) {
+                                      Spacer(Modifier.height(8.dp))
+                                      Button(onClick = onGps, modifier = Modifier.fillMaxWidth()) { Text("Aktuellen GPS-Standort verwenden") }
+                                      if (gpsStatus.isNotBlank()) Text(gpsStatus, style = MaterialTheme.typography.bodySmall)
+                                      OutlinedTextField(value = label, onValueChange = { label = it }, label = { Text("Ortsname (optional)") }, modifier = Modifier.fillMaxWidth())
+                                      OutlinedTextField(value = lat, onValueChange = { lat = it }, label = { Text("Breitengrad") }, modifier = Modifier.fillMaxWidth())
+                                      OutlinedTextField(value = lon, onValueChange = { lon = it }, label = { Text("Längengrad") }, modifier = Modifier.fillMaxWidth())
+                                      if (validationError.isNotBlank()) Text(validationError, color = MaterialTheme.colorScheme.error)
+                                      Button(onClick = {
+                                          val a = lat.replace(',', '.').toDoubleOrNull()
+                                          val b = lon.replace(',', '.').toDoubleOrNull()
+                                          if (a != null && b != null && a in -90.0..90.0 && b in -180.0..180.0) {
+                                              onManual(a, b, label)
+                                              revision++
+                                              validationError = ""
+                                              locationExpanded = false
+                                          } else validationError = "Bitte gültige Koordinaten eingeben (z. B. 48,2082 und 16,3738)."
+                                      }, modifier = Modifier.fillMaxWidth()) { Text("Standort speichern") }
+                                  }
+                              }
+                          }
+                          Spacer(Modifier.height(16.dp))
+                          Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                              Text(if (tab == 0) "Aktuelle Warnlage" else "Wetterwarnungen", style = MaterialTheme.typography.titleLarge)
+                              TextButton(onClick = { onRefresh(); revision++ }) { Text("Aktualisieren") }
+                          }
+                          if (updated > 0) Text("Letzte Aktualisierung: ${java.text.DateFormat.getDateTimeInstance().format(updated)}", style = MaterialTheme.typography.bodySmall)
+                          if (warnings.isEmpty()) {
+                              Card(Modifier.fillMaxWidth()) {
+                                  Text(if (location == null) "Bitte zuerst einen Beobachtungsort festlegen." else "Keine aktiven Warnungen in den abgefragten Gemeinden.", Modifier.padding(16.dp))
+                              }
+                          } else warnings.forEach { warning ->
+                              Card(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+                                  Column(Modifier.padding(14.dp)) {
+                                      val level = when (warning.level) { 3 -> "ROT"; 2 -> "ORANGE"; else -> "GELB" }
+                                      Text("$level · ${warning.type}", style = MaterialTheme.typography.labelLarge)
+                                      Text(warning.title, style = MaterialTheme.typography.titleMedium)
+                                      if (warning.municipality.isNotBlank()) Text(warning.municipality, style = MaterialTheme.typography.bodySmall)
+                                      if (warning.description.isNotBlank()) Text(warning.description)
+                                      if (warning.impacts.isNotBlank()) Text("Auswirkungen: ${warning.impacts}")
+                                      if (warning.recommendations.isNotBlank()) Text("Empfehlung: ${warning.recommendations}")
+                                  }
+                              }
+                          }
+                          Text("Datenquelle: GeoSphere Austria · CC BY 4.0", style = MaterialTheme.typography.bodySmall)
+                      }
+                  }
+              }
+          }
+          EOF
       - name: Upload extracted Android source for editing
         uses: actions/upload-artifact@v4
         with:
