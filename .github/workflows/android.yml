@@ -45,7 +45,7 @@ jobs:
           app_name = next((e for e in root.findall("string") if e.get("name") == "app_name"), None)
           if app_name is None:
               app_name = ET.SubElement(root, "string", {"name": "app_name"})
-          app_name.text = "Tom's Wetter App"
+          app_name.text = "Tom\\'s Wetter App"
           ET.indent(root, space="    ")
           ET.ElementTree(root).write(strings, encoding="utf-8", xml_declaration=True)
           manifest = Path("app/src/main/AndroidManifest.xml")
