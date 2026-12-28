@@ -715,6 +715,14 @@ forecast_text = forecast_text.replace(
                 line.count { it.isLetter() } > line.count { it.isDigit() }
             }?.distinct().orEmpty()'''
 )
+forecast_text = forecast_text.replace(
+    '?.filter { it.length>55 }?.distinct().orEmpty()',
+    '''?.filter { line ->
+                line.length > 55 &&
+                !Regex("(?i)(data-[a-z0-9_-]+|[a-f0-9]{8,}|[A-Z]{2,}[_-]?[0-9]{2,}|\\\\b(code|codes|json|javascript|stylesheet|class|id)\\\\b)").containsMatchIn(line) &&
+                line.count { it.isLetter() } > line.count { it.isDigit() }
+            }?.distinct().orEmpty()'''
+)
 forecast_path.write_text(forecast_text, encoding="utf-8")
 
 # Pass the real federal state from Android's geocoder into the ORF region selection.
