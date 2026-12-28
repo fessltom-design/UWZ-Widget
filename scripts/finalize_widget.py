@@ -617,6 +617,7 @@ if "android.permission.SCHEDULE_EXACT_ALARM" not in m:
     m = m.replace('<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />',
                   '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />')
 if 'android.intent.action.TIME_SET' not in m:
+    m = m.replace('<action android:name="android.intent.action.BOOT_COMPLETED" />',
                   '<action android:name="android.intent.action.BOOT_COMPLETED" />\n                <action android:name="android.intent.action.TIME_SET" />\n                <action android:name="android.intent.action.TIMEZONE_CHANGED" />\n                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />')
 manifest.write_text(m, encoding="utf-8")
 print("Short-widget scale reduced; clock now schedules minute-aligned exact alarms where Android permits.")
