@@ -605,12 +605,12 @@ c = clock_path.read_text(encoding="utf-8")
 if "const val ACTION_REFRESH" not in c:
     c = c.replace(
         'private const val ACTION_TICK = "at.unwetterradar.android.widget.CLOCK_TICK"',
-        'private const val ACTION_TICK = "at.unwetterradar.android.widget.CLOCK_TICK"\\n        const val ACTION_REFRESH = "at.unwetterradar.android.widget.REFRESH"'
+        'private const val ACTION_TICK = "at.unwetterradar.android.widget.CLOCK_TICK"\n        const val ACTION_REFRESH = "at.unwetterradar.android.widget.REFRESH"'
     )
 if "intent?.action == ACTION_REFRESH" not in c:
     c = c.replace(
-        '        schedule(context)\\n        val pending = goAsync()',
-        '        if (intent?.action == ACTION_REFRESH) {\\n            androidx.work.WorkManager.getInstance(context).enqueue(\\n                androidx.work.OneTimeWorkRequestBuilder<at.unwetterradar.android.worker.WarningRefreshWorker>().build()\\n            )\\n            return\\n        }\\n        schedule(context)\\n        val pending = goAsync()'
+        '        schedule(context)\n        val pending = goAsync()',
+        '        if (intent?.action == ACTION_REFRESH) {\n            androidx.work.WorkManager.getInstance(context).enqueue(\n                androidx.work.OneTimeWorkRequestBuilder<at.unwetterradar.android.worker.WarningRefreshWorker>().build()\n            )\n            return\n        }\n        schedule(context)\n        val pending = goAsync()'
     )
 clock_path.write_text(c, encoding="utf-8")
 print("Widget refresh receiver action verified and generated.")
