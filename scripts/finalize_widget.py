@@ -597,3 +597,20 @@ if 'android.intent.action.TIME_SET' not in m:
                   '<action android:name="android.intent.action.BOOT_COMPLETED" />\n                <action android:name="android.intent.action.TIME_SET" />\n                <action android:name="android.intent.action.TIMEZONE_CHANGED" />')
 manifest.write_text(m, encoding="utf-8")
 print("Short-widget scale reduced; clock now schedules minute-aligned exact alarms where Android permits.")
+
+
+# Ensure the widget's refresh broadcast action exists in the final generated receiver.
+clock_path = base / "widget/WidgetClockReceiver.kt"
+c = clock_path.read_text(encoding="utf-8")
+if "const val ACTION_REFRESH" not in c:
+    c = c.replace(
+        'private const val ACTION_TICK = "at.unwetterradar.android.widget.CLOCK_TICK"',
+        'private const val ACTION_TICK = "at.unwetterradar.android.widget.CLOCK_TICK"\\n        const val ACTION_REFRESH = "at.unwetterradar.android.widget.REFRESH"'
+    )
+if "intent?.action == ACTION_REFRESH" not in c:
+    c = c.replace(
+        '        schedule(context)\\n        val pending = goAsync()',
+        '        if (intent?.action == ACTION_REFRESH) {\\n            androidx.work.WorkManager.getInstance(context).enqueue(\\n                androidx.work.OneTimeWorkRequestBuilder<at.unwetterradar.android.worker.WarningRefreshWorker>().build()\\n            )\\n            return\\n        }\\n        schedule(context)\\n        val pending = goAsync()'
+    )
+clock_path.write_text(c, encoding="utf-8")
+print("Widget refresh receiver action verified and generated.")
