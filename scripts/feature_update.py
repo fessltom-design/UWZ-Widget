@@ -262,8 +262,10 @@ print("4x2 Schrift verkleinert; 4x3 Skalierung unverändert; illustrierte Wetter
 # The images are downloaded during CI, cropped to a wide widget ratio, and
 # gently darkened so white weather text remains legible over every scene.
 import io
+import time
+import urllib.error
 import urllib.request
-from PIL import Image, ImageEnhance, ImageOps
+from PIL import Image, ImageOps
 
 photo_dir = Path("app/src/main/res/drawable-nodpi")
 photo_dir.mkdir(parents=True, exist_ok=True)
@@ -289,10 +291,27 @@ photos = {
         "https://unsplash.com/photos/starry-night-sky-over-a-snowy-mountain-landscape-I3VWe-dSHKY",
     ),
 }
-for resource_name, (url, _) in photos.items():
-    request = urllib.request.Request(url, headers={"User-Agent": "TomsWetterApp/1.0"})
-    with urllib.request.urlopen(request, timeout=90) as response:
-        raw = response.read()
+for photo_index, (resource_name, (url, _)) in enumerate(photos.items()):
+    # Unsplash applies burst limits to anonymous CDN downloads; pace requests
+    # and retry HTTP 429/503 responses rather than failing the Android build.
+    raw = None
+    for attempt in range(5):
+        request = urllib.request.Request(url, headers={
+            "User-Agent": "Mozilla/5.0 (compatible; TomsWetterApp/1.0)",
+            "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+        })
+        try:
+            with urllib.request.urlopen(request, timeout=90) as response:
+                raw = response.read()
+            break
+        except urllib.error.HTTPError as error:
+            if error.code not in (429, 503) or attempt == 4:
+                raise
+            delay = 30 * (attempt + 1)
+            print(f"Unsplash rate limit for {resource_name}; retrying in {delay}s")
+            time.sleep(delay)
+    if raw is None:
+        raise SystemExit(f"Could not download photo: {resource_name}")
     image = Image.open(io.BytesIO(raw)).convert("RGB")
     image = ImageOps.fit(image, (1600, 900), method=Image.Resampling.LANCZOS, centering=(0.5, 0.48))
     # A subtle dark veil improves contrast without hiding the photographic scene.
@@ -303,6 +322,8 @@ for resource_name, (url, _) in photos.items():
     if output.stat().st_size < 20000:
         raise SystemExit(f"Downloaded photo appears incomplete: {resource_name}")
     print(f"Installed photo background: {resource_name} ({output.stat().st_size} bytes)")
+    if photo_index < len(photos) - 1:
+        time.sleep(15)
 
 widget = base / "widget/WarningWidget.kt"
 source = widget.read_text(encoding="utf-8")
