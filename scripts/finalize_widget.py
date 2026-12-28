@@ -440,14 +440,25 @@ weather_path.write_text(w, encoding="utf-8")
 
 widget_path = base / "widget/WarningWidget.kt"
 g = widget_path.read_text(encoding="utf-8")
-g = g.replace("import androidx.glance.appwidget.action.actionStartActivity", "import androidx.glance.appwidget.action.actionSendBroadcast")
-g = g.replace("import androidx.glance.appwidget.GlanceAppWidgetReceiver", "import androidx.glance.appwidget.GlanceAppWidgetReceiver\nimport androidx.glance.appwidget.SizeMode")
-g = g.replace("import at.unwetterradar.android.MainActivity\n", "")
-# Restore Activity imports for tapping the widget surface; refresh remains broadcast-only.
-if "import androidx.glance.appwidget.action.actionStartActivity" not in g:
-    g = g.replace("import androidx.glance.appwidget.action.actionSendBroadcast", "import androidx.glance.appwidget.action.actionSendBroadcast\\nimport androidx.glance.appwidget.action.actionStartActivity", 1)
-if "import at.unwetterradar.android.MainActivity" not in g:
-    g = g.replace("import at.unwetterradar.android.data.WarningStore", "import at.unwetterradar.android.MainActivity\\nimport at.unwetterradar.android.data.WarningStore", 1)
+# Normalize widget imports after the generated source has been patched.
+# Rebuild the affected imports as real Python source lines (never escaped literal text).
+lines = g.splitlines()
+lines = [line for line in lines if line not in {
+    "import androidx.glance.appwidget.action.actionStartActivity",
+    "import androidx.glance.appwidget.action.actionSendBroadcast",
+    "import at.unwetterradar.android.MainActivity",
+    "import androidx.glance.appwidget.SizeMode"
+}]
+insert_at = next((i for i, line in enumerate(lines) if line.startswith("import androidx.glance.appwidget.GlanceAppWidgetReceiver")), -1)
+if insert_at < 0:
+    raise SystemExit("GlanceAppWidgetReceiver import missing")
+lines[insert_at + 1:insert_at + 1] = [
+    "import androidx.glance.appwidget.SizeMode",
+    "import androidx.glance.appwidget.action.actionSendBroadcast",
+    "import androidx.glance.appwidget.action.actionStartActivity",
+    "import at.unwetterradar.android.MainActivity",
+]
+g = "\n".join(lines) + "\n"
 g = g.replace("import java.util.Locale\n", "import java.util.Locale\nimport java.util.TimeZone\n")
 g = g.replace('''        val refreshIntent = Intent(context, MainActivity::class.java)
             .putExtra("refresh_now", true)
@@ -533,7 +544,7 @@ g = g.replace(
 )
 g = g.replace(
     'val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 1.0f',
-    'val scale = if (LocalSize.current.height >= 250.dp) 1.55f else 0.55f'
+    'val scale = if (LocalSize.current.height >= 145.dp) 1.55f else 0.48f'
 )
 widget_path.write_text(g, encoding="utf-8")
 
