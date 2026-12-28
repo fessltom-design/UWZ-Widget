@@ -99,6 +99,30 @@ jobs:
           p.write_text(s)
           print("Android versionCode set from GitHub run number")
           PY
+      - name: Install Tom's Wetter App launcher icon
+        run: |
+          mkdir -p app/src/main/res/drawable
+          cat > app/src/main/res/drawable/ic_launcher.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp"
+              android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#10243B" android:pathData="M0,0h108v108h-108z"/>
+              <path android:fillColor="#F7C948" android:pathData="M72,16a14,14 0,1 0,0.1 0z"/>
+              <path android:fillColor="#75B9E7" android:pathData="M0,66L27,34L44,54L62,28L108,77L108,108L0,108z"/>
+              <path android:fillColor="#EAF5FA" android:pathData="M27,34L37,46L31,44L27,50L22,43z M62,28L76,47L67,43L61,50L55,40z"/>
+              <path android:fillColor="#2C789C" android:pathData="M0,75L24,57L43,74L62,54L108,89L108,108L0,108z"/>
+              <path android:fillColor="#FFFFFF" android:pathData="M12,20c-5,0 -8,4 -8,8c0,4 3,7 8,7h19c5,0 8,-3 8,-7c0,-4 -3,-7 -8,-7c-2,-7 -15,-8 -19,-1z"/>
+              <path android:fillColor="#F4F8FC" android:pathData="M76,57c-4,0 -7,3 -7,7c0,4 3,7 7,7h20c4,0 7,-3 7,-7c0,-4 -3,-7 -7,-7c-2,-6 -15,-7 -20,0z"/>
+              <path android:fillColor="#F4F8FC" android:pathData="M20,78l-3,7h5l-3,8l10,-11h-6l4,-4z"/>
+          </vector>
+          EOF
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("app/src/main/AndroidManifest.xml")
+          s=p.read_text()
+          s=s.replace('<application android:allowBackup="false"', '<application android:icon="@drawable/ic_launcher" android:roundIcon="@drawable/ic_launcher" android:allowBackup="false"')
+          p.write_text(s)
+          PY
       - name: Patch Kotlin compile errors
         run: |
           python3 - <<'PY'
