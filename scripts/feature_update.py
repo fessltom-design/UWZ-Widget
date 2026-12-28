@@ -205,7 +205,7 @@ m.write_text(x)
 print("Added hourly GPS refresh, widget GPS refresh, home display, and daily forecast notifications.")
 
 
-// Final widget appearance: compact 4x2 typography and weather/time-specific illustrated backgrounds.
+# Final widget appearance: compact 4x2 typography and weather/time-specific illustrated backgrounds.
 from pathlib import Path
 base = Path("app/src/main/java/at/unwetterradar/android")
 widget = base / "widget/WarningWidget.kt"
