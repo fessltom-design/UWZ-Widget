@@ -443,6 +443,11 @@ g = widget_path.read_text(encoding="utf-8")
 g = g.replace("import androidx.glance.appwidget.action.actionStartActivity", "import androidx.glance.appwidget.action.actionSendBroadcast")
 g = g.replace("import androidx.glance.appwidget.GlanceAppWidgetReceiver", "import androidx.glance.appwidget.GlanceAppWidgetReceiver\nimport androidx.glance.appwidget.SizeMode")
 g = g.replace("import at.unwetterradar.android.MainActivity\n", "")
+# Restore Activity imports for tapping the widget surface; refresh remains broadcast-only.
+if "import androidx.glance.appwidget.action.actionStartActivity" not in g:
+    g = g.replace("import androidx.glance.appwidget.action.actionSendBroadcast", "import androidx.glance.appwidget.action.actionSendBroadcast\\nimport androidx.glance.appwidget.action.actionStartActivity", 1)
+if "import at.unwetterradar.android.MainActivity" not in g:
+    g = g.replace("import at.unwetterradar.android.data.WarningStore", "import at.unwetterradar.android.MainActivity\\nimport at.unwetterradar.android.data.WarningStore", 1)
 g = g.replace("import java.util.Locale\n", "import java.util.Locale\nimport java.util.TimeZone\n")
 g = g.replace('''        val refreshIntent = Intent(context, MainActivity::class.java)
             .putExtra("refresh_now", true)
