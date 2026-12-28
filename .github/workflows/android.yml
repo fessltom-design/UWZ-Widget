@@ -517,6 +517,8 @@ jobs:
           widget.write_text(widget.read_text().replace("horizontalAlignment=Alignment.SpaceBetween","horizontalAlignment=Alignment.CenterHorizontally"),encoding="utf-8")
       - name: Fix GPS saving, add place search and adaptive clock widget
         run: python3 scripts/finalize_widget.py
+      - name: Add hourly GPS, home location and daily forecast notifications
+        run: python3 scripts/feature_update.py
       - name: Upload extracted Android source for editing
         uses: actions/upload-artifact@v4
         with:
