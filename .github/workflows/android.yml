@@ -59,6 +59,24 @@ jobs:
           tree.write(manifest, encoding="utf-8", xml_declaration=True)
           print("App label set to Tom's Wetter App")
           PY
+      - name: Keep the established weather app identity for updates
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          candidates = list(Path("app").glob("build.gradle.kts")) + list(Path("app").glob("build.gradle"))
+          if not candidates:
+              raise SystemExit("App-Gradle-Datei nicht gefunden")
+          p = candidates[0]
+          s = p.read_text()
+          if 'applicationIdSuffix' not in s:
+              m = re.search(r'(defaultConfig\\s*\\{)', s)
+              if not m:
+                  raise SystemExit("defaultConfig-Block nicht gefunden")
+              s = s[:m.end()] + '\\n        applicationIdSuffix = ".forecast"' + s[m.end():]
+          p.write_text(s)
+          print("Established package suffix .forecast retained")
+          PY
       - name: Set a monotonically increasing Android version code
         run: |
           python3 - <<'PY'
