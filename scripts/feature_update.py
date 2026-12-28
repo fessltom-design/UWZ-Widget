@@ -224,10 +224,14 @@ ws = ws.replace(
             else -> R.drawable.widget_bg_cloudy
         }"""
 )
+# The provider minimum height is 170dp, so a 170dp threshold incorrectly
+# classified the compact 4x2 widget as 4x3 on common launchers.
 ws = ws.replace("val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 0.48f",
-                "val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 0.82f")
+                "val scale = if (LocalSize.current.height >= 210.dp) 1.55f else 0.82f")
 ws = ws.replace("val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 1.0f",
-                "val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 0.82f")
+                "val scale = if (LocalSize.current.height >= 210.dp) 1.55f else 0.82f")
+ws = ws.replace("val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 0.82f",
+                "val scale = if (LocalSize.current.height >= 210.dp) 1.55f else 0.82f")
 ws = ws.replace(".background(widgetBackground)", ".background(ImageProvider(backgroundImage))")
 widget.write_text(ws, encoding="utf-8")
 
