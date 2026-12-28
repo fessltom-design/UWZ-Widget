@@ -73,7 +73,7 @@ jobs:
               m = re.search(r'(defaultConfig\s*\{)', s)
               if not m:
                   raise SystemExit("defaultConfig-Block nicht gefunden")
-              s = s[:m.end()] + '\n        applicationIdSuffix = ".forecast"' + s[m.end():]
+              s = s[:m.end()] + '\n        applicationIdSuffix = ".forecast2"' + s[m.end():]
           p.write_text(s)
           print("Established package suffix .forecast retained")
           PY
@@ -559,24 +559,24 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.android/debug.keystore
-          key: toms-wetter-app-debug-signing-v1
+          key: toms-wetter-app-debug-signing-v2
       - name: Initialize debug signing key on first build
         run: |
           mkdir -p ~/.android
           if [ ! -f ~/.android/debug.keystore ]; then
             keytool -genkeypair -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
           fi
-      - name: Verify recovered signing certificate and force its use
+      - name: Verify permanent signing certificate and force its use
         run: |
           set -euo pipefail
           KEY="$HOME/.android/debug.keystore"
           test -f "$KEY" || { echo "Persistent signing key is missing"; exit 1; }
           ACTUAL="$(keytool -list -v -keystore "$KEY" -storepass android -alias androiddebugkey | sed -n 's/.*SHA256: //p' | head -n 1 | tr -d ':')"
-          EXPECTED="45E14620EAA3F286548CB3DB1098763339D5C8F30EE40CCA6A364F116FB6A864"
-          echo "Recovered keystore certificate SHA-256: $ACTUAL"
-          if [ "$ACTUAL" != "$EXPECTED" ]; then
-            echo "::error::Cached signing key is not the original Build 82 key. APK build stopped to protect the installed app."
-            exit 1
+          # New app identity: this permanent key is initialized once and cached for all later updates.
+          test -n "$ACTUAL" || { echo "Signing certificate could not be read"; exit 1; }
+
+
+
           fi
           python3 - <<'PY'
           from pathlib import Path
