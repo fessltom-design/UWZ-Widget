@@ -515,3 +515,85 @@ g = g.replace(
 )
 widget_path.write_text(g, encoding="utf-8")
 print("4x2 compact rendering and GPS caption removal applied.")
+
+
+# Final regression fix: force compact typography on short widgets and use
+# exact minute boundaries for the live clock (with safe fallback on restricted devices).
+widget_path = base / "widget/WarningWidget.kt"
+g = widget_path.read_text(encoding="utf-8")
+g = g.replace(
+    'val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 0.62f',
+    'val scale = if (LocalSize.current.height >= 250.dp) 1.55f else 0.55f'
+)
+g = g.replace(
+    'val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 1.0f',
+    'val scale = if (LocalSize.current.height >= 250.dp) 1.55f else 0.55f'
+)
+widget_path.write_text(g, encoding="utf-8")
+
+clock_path = base / "widget/WidgetClockReceiver.kt"
+clock_path.write_text(r'''package at.unwetterradar.android.widget
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.SystemClock
+import androidx.glance.appwidget.GlanceAppWidgetManager
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+class WidgetClockReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action == Intent.ACTION_BOOT_COMPLETED ||
+            intent?.action == Intent.ACTION_TIME_CHANGED ||
+            intent?.action == Intent.ACTION_TIMEZONE_CHANGED) {
+            schedule(context)
+            return
+        }
+        schedule(context)
+        val pending = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                val manager = GlanceAppWidgetManager(context)
+                manager.getGlanceIds(WarningWidget::class.java).forEach { id ->
+                    WarningWidget().update(context, id)
+                }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    companion object {
+        private const val ACTION_TICK = "at.unwetterradar.android.widget.CLOCK_TICK"
+        fun schedule(context: Context) {
+            val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val intent = Intent(context, WidgetClockReceiver::class.java).setAction(ACTION_TICK)
+            val pending = PendingIntent.getBroadcast(context, 4102, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val nextMinute = ((System.currentTimeMillis() / 60000L) + 1L) * 60000L
+            val triggerElapsed = SystemClock.elapsedRealtime() + (nextMinute - System.currentTimeMillis()).coerceAtLeast(1000L)
+            if (android.os.Build.VERSION.SDK_INT >= 31 && !alarm.canScheduleExactAlarms()) {
+                alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerElapsed, pending)
+            } else {
+                alarm.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerElapsed, pending)
+            }
+        }
+    }
+}
+''', encoding="utf-8")
+
+manifest = base / "AndroidManifest.xml"
+m = manifest.read_text(encoding="utf-8")
+if "android.permission.SCHEDULE_EXACT_ALARM" not in m:
+    m = m.replace('<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />',
+                  '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />')
+if 'android.intent.action.TIME_SET' not in m:
+    m = m.replace('<action android:name="android.intent.action.BOOT_COMPLETED" />',
+                  '<action android:name="android.intent.action.BOOT_COMPLETED" />\n                <action android:name="android.intent.action.TIME_SET" />\n                <action android:name="android.intent.action.TIMEZONE_CHANGED" />')
+manifest.write_text(m, encoding="utf-8")
+print("Short-widget scale reduced; clock now schedules minute-aligned exact alarms where Android permits.")
