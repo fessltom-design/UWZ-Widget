@@ -224,6 +224,8 @@ ws = ws.replace(
             else -> R.drawable.widget_bg_cloudy
         }"""
 )
+ws = ws.replace("val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 0.48f",
+                "val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 0.82f")
 ws = ws.replace("val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 1.0f",
                 "val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 0.82f")
 ws = ws.replace(".background(widgetBackground)", ".background(ImageProvider(backgroundImage))")
