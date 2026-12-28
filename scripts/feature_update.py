@@ -203,3 +203,42 @@ if "ACCESS_BACKGROUND_LOCATION" not in x:x=x.replace('<uses-permission android:n
 if "DailyForecastReceiver" not in x:x=x.replace('<receiver android:name=".widget.WidgetClockReceiver"','<receiver android:name=".widget.DailyForecastReceiver" android:enabled="true" android:exported="false" />\n        <receiver android:name=".widget.WidgetClockReceiver"')
 m.write_text(x)
 print("Added hourly GPS refresh, widget GPS refresh, home display, and daily forecast notifications.")
+
+
+// Final widget appearance: compact 4x2 typography and weather/time-specific illustrated backgrounds.
+from pathlib import Path
+base = Path("app/src/main/java/at/unwetterradar/android")
+widget = base / "widget/WarningWidget.kt"
+ws = widget.read_text()
+if "import androidx.glance.ImageProvider" not in ws:
+    ws = ws.replace("import androidx.glance.GlanceModifier", "import androidx.glance.GlanceModifier\nimport androidx.glance.ImageProvider", 1)
+if "import at.unwetterradar.android.R" not in ws:
+    ws = ws.replace("import at.unwetterradar.android.MainActivity", "import at.unwetterradar.android.MainActivity\nimport at.unwetterradar.android.R", 1)
+ws = ws.replace(
+    "val widgetBackground = when { isNight -> Color(0xFF101A2B); (weather?.precipitation ?: 0.0) > 0.1 -> Color(0xFF263746); weather?.weatherCode == 0 -> Color(0xFF315C83); else -> Color(0xFF40515F) }",
+    """val backgroundImage = when {
+            isNight -> R.drawable.widget_bg_night
+            weather?.weatherCode in listOf(71, 73, 75, 77, 85, 86) -> R.drawable.widget_bg_snow
+            weather?.weatherCode in listOf(51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82, 95, 96, 99) -> R.drawable.widget_bg_rain
+            weather?.weatherCode == 0 || weather?.weatherCode == 1 -> R.drawable.widget_bg_sunny
+            else -> R.drawable.widget_bg_cloudy
+        }"""
+)
+ws = ws.replace("val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 1.0f",
+                "val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 0.82f")
+ws = ws.replace(".background(widgetBackground)", ".background(ImageProvider(backgroundImage))")
+widget.write_text(ws, encoding="utf-8")
+
+from pathlib import Path
+res = Path("app/src/main/res/drawable")
+res.mkdir(parents=True, exist_ok=True)
+vectors = {
+"widget_bg_sunny": """<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="360dp" android:height="220dp" android:viewportWidth="360" android:viewportHeight="220"><path android:fillColor="#FF386C91" android:pathData="M0,0h360v220h-360z"/><path android:fillColor="#FF7EB8D4" android:pathData="M0,130 Q90,75 180,130 T360,125 V220 H0z"/><path android:fillColor="#FFFFD36A" android:pathData="M260,28a36,36 0,1 0,0.1 0"/><path android:fillColor="#FF315C78" android:pathData="M0,180 Q90,130 180,175 T360,165 V220 H0z"/></vector>""",
+"widget_bg_cloudy": """<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="360dp" android:height="220dp" android:viewportWidth="360" android:viewportHeight="220"><path android:fillColor="#FF40566A" android:pathData="M0,0h360v220h-360z"/><path android:fillColor="#FF8298A8" android:pathData="M0,125 Q70,65 140,115 Q190,55 250,112 Q305,75 360,120 V220 H0z"/><path android:fillColor="#FF314657" android:pathData="M0,178 Q100,135 190,175 T360,165 V220 H0z"/></vector>""",
+"widget_bg_rain": """<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="360dp" android:height="220dp" android:viewportWidth="360" android:viewportHeight="220"><path android:fillColor="#FF263D55" android:pathData="M0,0h360v220h-360z"/><path android:fillColor="#FF718A9B" android:pathData="M0,118 Q55,72 115,112 Q165,52 230,110 Q295,70 360,118 V175 H0z"/><path android:fillColor="#FF8CC7E8" android:pathData="M65,165l-12,30h7l12,-30zM130,165l-12,30h7l12,-30zM205,165l-12,30h7l12,-30zM280,165l-12,30h7l12,-30z"/><path android:fillColor="#FF1C3043" android:pathData="M0,196 Q100,170 200,195 T360,190 V220 H0z"/></vector>""",
+"widget_bg_snow": """<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="360dp" android:height="220dp" android:viewportWidth="360" android:viewportHeight="220"><path android:fillColor="#FF536F86" android:pathData="M0,0h360v220h-360z"/><path android:fillColor="#FFB7D2E0" android:pathData="M0,150 Q80,95 160,145 Q245,90 360,145 V220 H0z"/><path android:fillColor="#FFEAF5FA" android:pathData="M0,184 Q90,150 180,184 Q270,145 360,180 V220 H0z"/><path android:fillColor="#FFFFFFFF" android:pathData="M70,50h5v18h-5zM63,57h19v4h-19zM250,35h5v18h-5zM243,42h19v4h-19z"/></vector>""",
+"widget_bg_night": """<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="360dp" android:height="220dp" android:viewportWidth="360" android:viewportHeight="220"><path android:fillColor="#FF101A35" android:pathData="M0,0h360v220h-360z"/><path android:fillColor="#FF273C61" android:pathData="M0,155 Q95,95 180,150 T360,145 V220 H0z"/><path android:fillColor="#FFFFE6A6" android:pathData="M268,28a30,30 0,1 0,0.1 0"/><path android:fillColor="#FF101A35" android:pathData="M286,8a28,28 0,1 1,-18 48a29,29 0,0 0,18 -48"/><path android:fillColor="#FF172947" android:pathData="M0,190 Q100,150 200,190 T360,180 V220 H0z"/></vector>"""
+}
+for name, xml in vectors.items():
+    (res / (name + ".xml")).write_text(xml, encoding="utf-8")
+print("4x2 Schrift verkleinert; 4x3 Skalierung unverändert; illustrierte Wetter-/Tageszeit-Hintergründe ergänzt.")
