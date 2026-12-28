@@ -721,7 +721,7 @@ forecast_path.write_text(forecast_text, encoding="utf-8")
 worker_path = base / "worker/WarningRefreshWorker.kt"
 worker_text = worker_path.read_text(encoding="utf-8")
 if "import android.location.Geocoder" not in worker_text:
-    worker_text = worker_text.replace("import android.content.Context", "import android.content.Context\\nimport android.location.Geocoder\\nimport java.util.Locale", 1)
+    worker_text = worker_text.replace("import android.content.Context", "import android.content.Context\nimport android.location.Geocoder\nimport java.util.Locale", 1)
 worker_text = worker_text.replace(
     'runCatching { val forecast = ForecastApi().load(location.first, location.second); ForecastStore(applicationContext).save(forecast.first, forecast.second) }',
     '''runCatching {
