@@ -156,6 +156,7 @@ import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalSize
 import androidx.glance.action.clickable
+import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.action.actionStartActivity
@@ -196,7 +197,7 @@ class WarningWidget : GlanceAppWidget() {
         provideContent {
             val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 1.0f
             Column(
-                modifier = GlanceModifier.fillMaxSize().background(widgetBackground).padding((7 * scale).dp),
+                modifier = GlanceModifier.fillMaxSize().background(widgetBackground).padding((7 * scale).dp).clickable(actionStartActivity(Intent(context, MainActivity::class.java))),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(modifier = GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.Start,
@@ -523,7 +524,7 @@ widget_path = base / "widget/WarningWidget.kt"
 g = widget_path.read_text(encoding="utf-8")
 g = g.replace(
     'val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 0.62f',
-    'val scale = if (LocalSize.current.height >= 170.dp) 1.15f else 0.48f'
+    'val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 0.48f'
 )
 g = g.replace(
     'val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 1.0f',
