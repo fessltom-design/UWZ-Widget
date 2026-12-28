@@ -631,3 +631,105 @@ if "intent?.action == ACTION_REFRESH" not in c:
     )
 clock_path.write_text(c, encoding="utf-8")
 print("Widget refresh receiver action verified and generated.")
+
+
+# --- ORF editorial cleanup and GPS federal-state selection ---
+# Save the locality together with the Austrian federal state derived from reverse geocoding.
+main_text = main.read_text(encoding="utf-8")
+main_text = main_text.replace(
+'''            val placeName = runCatching {
+                Geocoder(this, Locale.getDefault()).getFromLocation(lat, lon, 1)
+                    ?.firstOrNull()
+                    ?.let { address -> address.locality ?: address.subAdminArea ?: address.subLocality ?: address.adminArea }
+            }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Aktueller Standort"
+            runOnUiThread {
+                store.saveLocation(lat, lon, placeName, false)
+                gpsStatus.value = "Gespeicherter Standort: " + placeName''',
+'''            val address = runCatching {
+                Geocoder(this, Locale.GERMAN).getFromLocation(lat, lon, 1)?.firstOrNull()
+            }.getOrNull()
+            val placeName = (address?.locality ?: address?.subAdminArea ?: address?.subLocality
+                ?: address?.adminArea)?.takeIf { it.isNotBlank() } ?: "Aktueller Standort"
+            val state = address?.adminArea?.takeIf { it.isNotBlank() }
+            val displayName = if (state != null && !placeName.equals(state, ignoreCase = true))
+                "$placeName · $state" else placeName
+            runOnUiThread {
+                store.saveLocation(lat, lon, displayName, false)
+                gpsStatus.value = "Gespeicherter Standort: " + displayName'''
+)
+main_text = main_text.replace(
+    'Text("ORF-Wetterredaktion", style = MaterialTheme.typography.titleMedium)',
+    'Text("ORF-Wetterredaktion · " + (location?.third ?: "Bundesland wird ermittelt"), style = MaterialTheme.typography.titleMedium)'
+)
+main.write_text(main_text, encoding="utf-8")
+
+# Prefer the reverse-geocoded Austrian federal state over approximate coordinate boxes.
+forecast_path = base / "data/Forecast.kt"
+forecast_text = forecast_path.read_text(encoding="utf-8")
+forecast_text = forecast_text.replace(
+    'fun load(lat:Double,lon:Double):Pair<List<DayForecast>,String> {',
+    'fun load(lat:Double,lon:Double,stateName:String? = null):Pair<List<DayForecast>,String> {'
+)
+forecast_text = forecast_text.replace(
+'''        val region=when {
+            lat>=48.18 && lon in 16.20..16.60 -> "wien"
+            lat>=48.0 && lon>=15.0 -> "niederoesterreich"
+            lat>=48.0 && lon<15.0 -> "oberoesterreich"
+            lat>=47.6 && lon<13.5 -> "salzburg"
+            lat>=46.8 && lon<12.5 -> "tirol"
+            lon<10.7 -> "vorarlberg"
+            lat<47.1 && lon>=13.5 && lon<15.5 -> "kaernten"
+            lat<47.8 && lon>=14.5 && lon<16.5 -> "steiermark"
+            lat<48.0 && lon>=16.2 -> "burgenland"
+            else -> "oes"
+        }''',
+'''        val normalizedState = stateName?.lowercase()?.replace("ö", "oe")?.replace("ä", "ae")?.replace("ü", "ue")
+        val region = when {
+            normalizedState?.contains("wien") == true -> "wien"
+            normalizedState?.contains("niederoesterreich") == true || normalizedState?.contains("lower austria") == true -> "niederoesterreich"
+            normalizedState?.contains("burgenland") == true -> "burgenland"
+            normalizedState?.contains("steiermark") == true || normalizedState?.contains("styria") == true -> "steiermark"
+            normalizedState?.contains("kaernten") == true || normalizedState?.contains("carinthia") == true -> "kaernten"
+            normalizedState?.contains("oberoesterreich") == true || normalizedState?.contains("upper austria") == true -> "oberoesterreich"
+            normalizedState?.contains("salzburg") == true -> "salzburg"
+            normalizedState?.contains("tirol") == true || normalizedState?.contains("tyrol") == true -> "tirol"
+            normalizedState?.contains("vorarlberg") == true -> "vorarlberg"
+            lat>=48.18 && lon in 16.20..16.60 -> "wien"
+            lat>=48.0 && lon>=15.0 -> "niederoesterreich"
+            lat>=48.0 && lon<15.0 -> "oberoesterreich"
+            lat>=47.6 && lon<13.5 -> "salzburg"
+            lat>=46.8 && lon<12.5 -> "tirol"
+            lon<10.7 -> "vorarlberg"
+            lat<47.1 && lon>=13.5 && lon<15.5 -> "kaernten"
+            lat<47.8 && lon>=14.5 && lon<16.5 -> "steiermark"
+            lat<48.0 && lon>=16.2 -> "burgenland"
+            else -> "oes"
+        }'''
+)
+forecast_text = forecast_text.replace(
+'''        val lines=text?.lines()?.map { it.replace(Regex("\\s+")," ").trim() }?.filter { it.length>55 }?.distinct().orEmpty()''',
+'''        val lines=text?.lines()?.map { it.replace(Regex("\\s+")," ").trim() }
+            ?.filter { line ->
+                line.length > 55 &&
+                !Regex("(?i)(data-[a-z0-9_-]+|[a-f0-9]{8,}|[A-Z]{2,}[_-]?[0-9]{2,}|\\\\b(code|codes|json|javascript|stylesheet|class|id)\\\\b)").containsMatchIn(line) &&
+                line.count { it.isLetter() } > line.count { it.isDigit() }
+            }?.distinct().orEmpty()'''
+)
+forecast_path.write_text(forecast_text, encoding="utf-8")
+
+# Pass the real federal state from Android's geocoder into the ORF region selection.
+worker_path = base / "worker/WarningRefreshWorker.kt"
+worker_text = worker_path.read_text(encoding="utf-8")
+if "import android.location.Geocoder" not in worker_text:
+    worker_text = worker_text.replace("import android.content.Context", "import android.content.Context\\nimport android.location.Geocoder\\nimport java.util.Locale", 1)
+worker_text = worker_text.replace(
+    'runCatching { val forecast = ForecastApi().load(location.first, location.second); ForecastStore(applicationContext).save(forecast.first, forecast.second) }',
+    '''runCatching {
+                val state = Geocoder(applicationContext, Locale.GERMAN)
+                    .getFromLocation(location.first, location.second, 1)?.firstOrNull()?.adminArea
+                val forecast = ForecastApi().load(location.first, location.second, state)
+                ForecastStore(applicationContext).save(forecast.first, forecast.second)
+            }'''
+)
+worker_path.write_text(worker_text, encoding="utf-8")
+print("ORF editorial code filtering and GPS federal-state forecast selection applied.")
