@@ -567,7 +567,8 @@ class WidgetClockReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action == Intent.ACTION_BOOT_COMPLETED ||
             intent?.action == Intent.ACTION_TIME_CHANGED ||
-            intent?.action == Intent.ACTION_TIMEZONE_CHANGED) {
+            intent?.action == Intent.ACTION_TIMEZONE_CHANGED ||
+            intent?.action == "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED") {
             schedule(context)
             return
         }
@@ -595,6 +596,12 @@ class WidgetClockReceiver : BroadcastReceiver() {
             val nextMinute = ((System.currentTimeMillis() / 60000L) + 1L) * 60000L
             val triggerElapsed = SystemClock.elapsedRealtime() + (nextMinute - System.currentTimeMillis()).coerceAtLeast(1000L)
             if (android.os.Build.VERSION.SDK_INT >= 31 && !alarm.canScheduleExactAlarms()) {
+                // Ask for Android 12+ exact-alarm access while the app is visible.
+                if (context is android.app.Activity) {
+                    val settingsIntent = Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                        .setData(android.net.Uri.parse("package:" + context.packageName))
+                    runCatching { context.startActivity(settingsIntent) }
+                }
                 alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerElapsed, pending)
             } else {
                 alarm.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerElapsed, pending)
@@ -611,7 +618,8 @@ if "android.permission.SCHEDULE_EXACT_ALARM" not in m:
                   '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />')
 if 'android.intent.action.TIME_SET' not in m:
     m = m.replace('<action android:name="android.intent.action.BOOT_COMPLETED" />',
-                  '<action android:name="android.intent.action.BOOT_COMPLETED" />\n                <action android:name="android.intent.action.TIME_SET" />\n                <action android:name="android.intent.action.TIMEZONE_CHANGED" />')
+                  '<action android:name="android.intent.action.BOOT_COMPLETED" />\n                <action android:name="android.intent.action.TIME_SET" />\n                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />')
 manifest.write_text(m, encoding="utf-8")
 print("Short-widget scale reduced; clock now schedules minute-aligned exact alarms where Android permits.")
 
