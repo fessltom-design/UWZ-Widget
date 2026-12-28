@@ -566,6 +566,44 @@ jobs:
           if [ ! -f ~/.android/debug.keystore ]; then
             keytool -genkeypair -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
           fi
+      - name: Verify recovered signing certificate and force its use
+        run: |
+          set -euo pipefail
+          KEY="$HOME/.android/debug.keystore"
+          test -f "$KEY" || { echo "Persistent signing key is missing"; exit 1; }
+          ACTUAL="$(keytool -list -v -keystore "$KEY" -storepass android -alias androiddebugkey | sed -n 's/.*SHA256: //p' | head -n 1 | tr -d ':')"
+          EXPECTED="45E14620EAA3F286548CB3DB1098763339D5C8F30EE40CCA6A364F116FB6A864"
+          echo "Recovered keystore certificate SHA-256: $ACTUAL"
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::Cached signing key is not the original Build 82 key. APK build stopped to protect the installed app."
+            exit 1
+          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/build.gradle.kts")
+          s = p.read_text()
+          if 'create("recoveredDebug")' not in s:
+              marker = "    defaultConfig {"
+              block = '''    signingConfigs {
+                  create("recoveredDebug") {
+                      storeFile = file(System.getProperty("user.home") + "/.android/debug.keystore")
+                      storePassword = "android"
+                      keyAlias = "androiddebugkey"
+                      keyPassword = "android"
+                  }
+              }
+              buildTypes {
+                  getByName("debug") {
+                      signingConfig = signingConfigs.getByName("recoveredDebug")
+                  }
+              }
+          '''
+              if marker not in s:
+                  raise SystemExit("defaultConfig block missing; cannot force recovered signing key")
+              s = s.replace(marker, block + marker, 1)
+              p.write_text(s)
+          print("Gradle debug build explicitly uses the verified original keystore")
+          PY
       - name: Build debug APK
         run: gradle --no-daemon :app:assembleDebug --stacktrace
       - name: Verify APK install metadata and signature
