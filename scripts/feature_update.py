@@ -256,3 +256,72 @@ vectors = {
 for name, xml in vectors.items():
     (res / (name + ".xml")).write_text(xml, encoding="utf-8")
 print("4x2 Schrift verkleinert; 4x3 Skalierung unverändert; illustrierte Wetter-/Tageszeit-Hintergründe ergänzt.")
+
+
+# Replace the original vector placeholders with genuine Unsplash photographs.
+# The images are downloaded during CI, cropped to a wide widget ratio, and
+# gently darkened so white weather text remains legible over every scene.
+import io
+import urllib.request
+from PIL import Image, ImageEnhance, ImageOps
+
+photo_dir = Path("app/src/main/res/drawable-nodpi")
+photo_dir.mkdir(parents=True, exist_ok=True)
+photos = {
+    "widget_photo_sunny": (
+        "https://images.unsplash.com/photo-1770752986377-1982c76424e8?auto=format&fit=crop&crop=entropy&fm=jpg&q=82&w=1600&h=900",
+        "https://unsplash.com/photos/dramatic-mountain-range-with-sun-breaking-through-clouds-nTZZj8dPQhM",
+    ),
+    "widget_photo_cloudy": (
+        "https://images.unsplash.com/photo-1771159270549-a544f4a76411?auto=format&fit=crop&crop=entropy&fm=jpg&q=82&w=1600&h=900",
+        "https://unsplash.com/photos/mountains-and-lake-with-a-cloudy-sky-Tg_Vra-yhHc",
+    ),
+    "widget_photo_rain": (
+        "https://images.unsplash.com/photo-1783012114219-6a42c5a4bfb3?auto=format&fit=crop&crop=entropy&fm=jpg&q=82&w=1600&h=900",
+        "https://unsplash.com/photos/dark-storm-clouds-with-heavy-rain-over-a-flat-landscape-H9nT7mYrtlM",
+    ),
+    "widget_photo_snow": (
+        "https://images.unsplash.com/photo-1486496146582-9ffcd0b2b2b7?auto=format&fit=crop&crop=entropy&fm=jpg&q=82&w=1600&h=900",
+        "https://unsplash.com/photos/snowy-mountain-surrounded-with-trees-xAgvgQpYsf4",
+    ),
+    "widget_photo_night": (
+        "https://images.unsplash.com/photo-1768590238594-625fe0d913aa?auto=format&fit=crop&crop=entropy&fm=jpg&q=82&w=1600&h=900",
+        "https://unsplash.com/photos/starry-night-sky-over-a-snowy-mountain-landscape-I3VWe-dSHKY",
+    ),
+}
+for resource_name, (url, _) in photos.items():
+    request = urllib.request.Request(url, headers={"User-Agent": "TomsWetterApp/1.0"})
+    with urllib.request.urlopen(request, timeout=90) as response:
+        raw = response.read()
+    image = Image.open(io.BytesIO(raw)).convert("RGB")
+    image = ImageOps.fit(image, (1600, 900), method=Image.Resampling.LANCZOS, centering=(0.5, 0.48))
+    # A subtle dark veil improves contrast without hiding the photographic scene.
+    veil = Image.new("RGB", image.size, (7, 16, 29))
+    image = Image.blend(image, veil, 0.27)
+    output = photo_dir / (resource_name + ".jpg")
+    image.save(output, "JPEG", quality=84, optimize=True, progressive=True)
+    if output.stat().st_size < 20000:
+        raise SystemExit(f"Downloaded photo appears incomplete: {resource_name}")
+    print(f"Installed photo background: {resource_name} ({output.stat().st_size} bytes)")
+
+widget = base / "widget/WarningWidget.kt"
+source = widget.read_text(encoding="utf-8")
+for weather in ("sunny", "cloudy", "rain", "snow", "night"):
+    source = source.replace(f"R.drawable.widget_bg_{weather}", f"R.drawable.widget_photo_{weather}")
+widget.write_text(source, encoding="utf-8")
+for weather in ("sunny", "cloudy", "rain", "snow", "night"):
+    old_vector = res / f"widget_bg_{weather}.xml"
+    if old_vector.exists():
+        old_vector.unlink()
+
+assets = Path("app/src/main/assets")
+assets.mkdir(parents=True, exist_ok=True)
+credits = [
+    "Tom's Wetter App – Hintergrundfoto-Nachweise",
+    "Alle Fotos werden lokal in der App gespeichert und unter der Unsplash License verwendet.",
+    "",
+]
+for resource_name, (_, credit_url) in photos.items():
+    credits.append(f"{resource_name}: {credit_url}")
+(assets / "photo_credits.txt").write_text("\n".join(credits) + "\n", encoding="utf-8")
+print("Genuine Unsplash photo backgrounds installed with local offline copies and photo credits.")
