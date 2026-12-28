@@ -575,9 +575,6 @@ jobs:
           # New app identity: this permanent key is initialized once and cached for all later updates.
           test -n "$ACTUAL" || { echo "Signing certificate could not be read"; exit 1; }
 
-
-
-          fi
           python3 - <<'PY'
           from pathlib import Path
           p = Path("app/build.gradle.kts")
