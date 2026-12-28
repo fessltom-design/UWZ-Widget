@@ -236,9 +236,9 @@ ws = ws.replace("val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 
 # Handle that exact final output too; otherwise the previous 0.82f-only patch
 # silently did nothing and the 4x2 layout kept being classified as 4x3.
 ws = ws.replace("val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 0.88f",
-                "val scale = if (LocalSize.current.height >= 210.dp) 1.55f else 0.88f")
+                "val scale = if (LocalSize.current.height >= 210.dp) 1.55f else 0.95f")
 ws = ws.replace(".background(widgetBackground)", ".background(ImageProvider(backgroundImage))")
-expected = "val scale = if (LocalSize.current.height >= 210.dp) 1.55f else 0.88f"
+expected = "val scale = if (LocalSize.current.height >= 210.dp) 1.55f else 0.95f"
 if expected not in ws:
     raise SystemExit("Widget scaling patch failed: expected 4x2=0.88 and 4x3=1.55 was not generated")
 widget.write_text(ws, encoding="utf-8")
