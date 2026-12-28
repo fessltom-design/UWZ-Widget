@@ -523,7 +523,7 @@ widget_path = base / "widget/WarningWidget.kt"
 g = widget_path.read_text(encoding="utf-8")
 g = g.replace(
     'val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 0.62f',
-    'val scale = if (LocalSize.current.height >= 250.dp) 1.55f else 0.55f'
+    'val scale = if (LocalSize.current.height >= 170.dp) 1.15f else 0.48f'
 )
 g = g.replace(
     'val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 1.0f',
@@ -587,7 +587,7 @@ class WidgetClockReceiver : BroadcastReceiver() {
 }
 ''', encoding="utf-8")
 
-manifest = base / "AndroidManifest.xml"
+manifest = Path("app/src/main/AndroidManifest.xml")
 m = manifest.read_text(encoding="utf-8")
 if "android.permission.SCHEDULE_EXACT_ALARM" not in m:
     m = m.replace('<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />',
