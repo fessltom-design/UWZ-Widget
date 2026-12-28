@@ -540,11 +540,19 @@ widget_path = base / "widget/WarningWidget.kt"
 g = widget_path.read_text(encoding="utf-8")
 g = g.replace(
     'val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 0.62f',
-    'val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 0.48f'
+    'val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 0.82f'
 )
 g = g.replace(
     'val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 1.0f',
-    'val scale = if (LocalSize.current.height >= 145.dp) 1.55f else 0.48f'
+    'val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 0.82f'
+)
+g = g.replace(
+    'val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 0.48f',
+    'val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 0.82f'
+)
+g = g.replace(
+    'val scale = if (LocalSize.current.height >= 145.dp) 1.55f else 0.48f',
+    'val scale = if (LocalSize.current.height >= 170.dp) 1.55f else 0.82f'
 )
 widget_path.write_text(g, encoding="utf-8")
 
